@@ -11,6 +11,7 @@ from pathlib import Path
 from flask import redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash
 
+from secret_files import secret
 from oauth_client import OAuthConfigError, build_authorization_request, exchange_code, extract_identity, fetch_userinfo, id_token_claims
 
 from .config import OAUTH_CONFIG_DEFAULTS, OAUTH_CONFIG_PATH, OAUTH_PROVIDER_KEY, jload, now_iso, slug
@@ -22,10 +23,11 @@ from .shared_auth import next_target, signs_in_elsewhere, start_page, to_auth_pa
 def oauth_config_from_environment():
     """SSO settings from variables named OAUTH_ plus a field of OAUTH_CONFIG_DEFAULTS in capitals:
     OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, OAUTH_DISCOVERY_URL and, if needed, OAUTH_PROVIDER_NAME,
-    OAUTH_ACCOUNT_MATCHING and the rest. They switch SSO on. None while OAUTH_CLIENT_ID is unset."""
+    OAUTH_ACCOUNT_MATCHING and the rest; each may come as a file, too (OAUTH_CLIENT_SECRET_FILE, see
+    secret_files.py). They switch SSO on. None while OAUTH_CLIENT_ID is unset."""
     values = {}
     for key in OAUTH_CONFIG_DEFAULTS:
-        value = os.environ.get(f"OAUTH_{key.upper()}", "").strip()
+        value = secret(f"OAUTH_{key.upper()}").strip()
         if value and key != "enabled":
             values[key] = value
     return {**values, "enabled": True} if values.get("client_id") else None

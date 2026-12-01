@@ -14,6 +14,8 @@ from flask.json.provider import DefaultJSONProvider
 from flask.sessions import SecureCookieSessionInterface
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from secret_files import secret
+
 from . import migrations, search
 from .config import DB_PATH, ROOT
 
@@ -64,7 +66,7 @@ app.json = OrjsonProvider(app)
 # Signs the session cookies: whoever knows the key can sign in as anyone. The fallback is public
 # (it is right here) and fit only for the debug server and the tests; see require_secret_key.
 DEVELOPMENT_SECRET_KEY = "ophir-figures-local-development-key"
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or DEVELOPMENT_SECRET_KEY
+app.config["SECRET_KEY"] = secret("SECRET_KEY") or DEVELOPMENT_SECRET_KEY
 
 
 def behind_proxy(wsgi_app):

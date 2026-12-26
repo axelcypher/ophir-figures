@@ -130,20 +130,40 @@ def clean_preorder_fields(payload, partial=False):
     return fields, None
 
 
+def booked_values(preorder):
+    """What a booked copy takes over from its order."""
+    total = total_of(preorder)
+    return {
+        "quantity": preorder["quantity"],
+        "purchase_price": round(total / preorder["quantity"], 2) if total is not None else None,
+        "purchased_at": preorder["ordered_at"] or (preorder["delivered_at"] or today_iso()),
+        "shop": preorder["shop"],
+    }
+
+
 def book_delivery(connection, preorder, uid):
     """The arrived copies go into the collection, once per preorder."""
     if connection.execute("SELECT 1 FROM collection_entries WHERE preorder_id=?", (preorder["id"],)).fetchone():
         return
-    total = total_of(preorder)
-    price = round(total / preorder["quantity"], 2) if total is not None else None
+    values = booked_values(preorder)
     note = " ".join(part for part in ("Vorbestellung", preorder["order_number"]) if part)
     stamp = now_iso()
     connection.execute(
         """INSERT INTO collection_entries(user_id,figure_id,quantity,condition,purchase_price,purchased_at,shop,notes,preorder_id,created_at,updated_at)
            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-        (uid, preorder["figure_id"], preorder["quantity"], "sealed", price, preorder["ordered_at"] or (preorder["delivered_at"] or today_iso()),
-         preorder["shop"], note, preorder["id"], stamp, stamp),
+        (uid, preorder["figure_id"], values["quantity"], "sealed", values["purchase_price"], values["purchased_at"],
+         values["shop"], note, preorder["id"], stamp, stamp),
     )
+
+
+def correct_booking(connection, before, after):
+    """Corrections of an arrived order reach the copies it booked. What was entered on them since
+    (condition, place, notes) stays, and copies taken out of the collection stay out."""
+    old = booked_values(before)
+    changes = {key: value for key, value in booked_values(after).items() if value != old[key]}
+    if changes:
+        connection.execute(f"UPDATE collection_entries SET {','.join(f'{key}=?' for key in changes)}, updated_at=? WHERE preorder_id=?",
+                           (*changes.values(), now_iso(), after["id"]))
 
 
 def unbook_delivery(connection, preorder_id):
@@ -226,10 +246,8 @@ def update_preorder(preorder_id):
     updated = get_row(connection, preorder_id, uid)
     if current["status"] != updated["status"]:
         apply_status_side_effects(connection, updated, current["status"], uid)
-    elif updated["status"] == "delivered" and any(key in fields for key in ("quantity", "price", "shipping", "shop", "ordered_at")):
-        # What was booked follows corrections of the arrived order.
-        unbook_delivery(connection, preorder_id)
-        book_delivery(connection, get_row(connection, preorder_id, uid), uid)
+    elif updated["status"] == "delivered":
+        correct_booking(connection, current, updated)
     connection.commit()
     return jsonify(preorder_rows(uid, "p.id=?", (preorder_id,))[0])
 

@@ -84,7 +84,7 @@ describe('dialogs in the browser', { skip }, () => {
     assert.deepEqual(page.problems.splice(0), []);
   });
 
-  test('a removed copy that comes back still belongs to its preorder', { todo: 'BUG OF-22: „Rückgängig“ verwirft die Verbindung zur Vorbestellung, deren nächste Korrektur bucht ein zweites Exemplar' }, async () => {
+  test('a removed copy that comes back still belongs to its preorder', { todo: 'BUG OF-22: „Rückgängig“ verwirft die Verbindung zur Vorbestellung, deren nächste Korrektur erreicht das Exemplar nicht mehr' }, async () => {
     const order = await api('/api/preorders', 'POST', { figure_id: REM, price: 60, status: 'delivered' });
     await open(REM, 'copies');
     await click('[data-delete-entry]');

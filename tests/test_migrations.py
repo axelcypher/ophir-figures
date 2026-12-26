@@ -204,6 +204,46 @@ def test_nothing_but_a_migration_changes_the_schema():
     assert offenders == []
 
 
+def test_accounts_keep_their_numbers_and_a_freed_one_does_not_come_back(tmp_path):
+    """Migration 0006 rebuilds the accounts table: nothing that refers to an account may get lost, and
+    a number freed before the upgrade counts as used too."""
+    path = tmp_path / "old.db"
+    run(path, migrations=migrations.MIGRATIONS[:5])
+    connection = connect(path)
+    connection.execute("PRAGMA foreign_keys=ON")
+    columns = "username,display_name,password_hash,role,created_at,email,oauth_provider,oauth_subject,auth_subject"
+    add = f"INSERT INTO users({columns}) VALUES(?,?,?,?,?,?,?,?,?)"
+    connection.execute(add, ("alice", "Alice", "hash-a", "admin", "t1", "alice@example.test", "generic", "sso-a", ""))
+    connection.execute(add, ("bob", "Bob", "hash-b", "user", "t2", "", "", "", "7"))
+    freed = connection.execute(add, ("carol", "Carol", "hash-c", "user", "t3", "", "", "", "")).lastrowid
+    connection.execute("DELETE FROM users WHERE id=?", (freed,))
+    connection.execute("INSERT INTO user_settings(user_id,key,value) VALUES(2,'language','DE')")
+    connection.execute("INSERT INTO watchlists(user_id,name,created_at) VALUES(2,'Wunschliste','t')")
+    connection.commit()
+    accounts = f"SELECT id,{columns} FROM users ORDER BY id"
+    before = [tuple(row) for row in connection.execute(accounts)]
+    connection.close()
+
+    run(path)
+
+    connection = connect(path)
+    try:
+        connection.execute("PRAGMA foreign_keys=ON")
+        assert [tuple(row) for row in connection.execute(accounts)] == before
+        for table in ("user_settings", "watchlists"):
+            assert connection.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id=2").fetchone()[0] == 1
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+        first = connection.execute(add, ("dave", "Dave", "", "user", "t4", "", "", "", "")).lastrowid
+        connection.execute("DELETE FROM users WHERE id=?", (first,))
+        second = connection.execute(add, ("erin", "Erin", "", "user", "t5", "", "", "", "")).lastrowid
+        assert second > first > freed
+        for taken in (("frank", "Frank", "", "user", "t6", "", "generic", "sso-a", ""), ("grace", "Grace", "", "user", "t7", "", "", "", "7"), ("bob", "Bob", "", "user", "t8", "", "", "", "")):
+            with pytest.raises(sqlite3.IntegrityError):
+                connection.execute(add, taken)
+    finally:
+        connection.close()
+
+
 @pytest.mark.parametrize("statement, index", [
     ("SELECT amount FROM price_observations WHERE figure_id=1 ORDER BY observed_at DESC, id DESC LIMIT 1", "idx_prices_figure"),
     ("SELECT * FROM collection_entries WHERE user_id=1 AND figure_id=2", "idx_collection_user"),

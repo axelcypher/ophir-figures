@@ -171,6 +171,14 @@ def test_an_account_from_the_provider_can_be_managed_next_to_a_similar_name(admi
     assert saved.status_code == 200, saved.get_json()
 
 
+def test_the_sign_in_of_a_deleted_account_opens_no_other_one(admin):
+    kim = admin.post("/api/admin/users", json={"username": "kim", "password": "a-long-password"}).get_json()["id"]
+    browser = login(("kim", "a-long-password"))
+    assert admin.delete(f"/api/admin/users/{kim}").status_code == 200
+    assert admin.post("/api/admin/users", json={"username": "lee", "password": "another-password", "role": "admin"}).status_code == 201
+    assert browser.get("/api/admin/users").status_code == 401 and browser.get("/api/bootstrap").status_code == 401
+
+
 def test_a_new_password_replaces_the_old_one(client):
     refused = client.post("/api/account/password", json={"current_password": "falsch", "new_password": "ein-neues-passwort"})
     assert refused.status_code == 401 and login(DEMO).get("/api/bootstrap").status_code == 200

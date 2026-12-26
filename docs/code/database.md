@@ -33,13 +33,13 @@ Imports nothing from the package.
 
 ### migrations/
 
-- `MIGRATIONS` - the ordered list: `m0001_baseline` creates the tables below, `m0002_login_failures` the login throttle's table, `m0003_shared_sign_in` the column `users.auth_subject`, `m0004_figure_brand` the column `figures.brand`, `m0005_line_presets` the table `line_presets`. `migrate(connection, path)` applies each missing one in its own transaction and records it in `schema_migrations`; safe with several processes starting together; refuses a database with a version it does not know; copies an existing database first (`<db>.before-migration-NNNN`, two kept). `status(connection)` - (version, expected).
+- `MIGRATIONS` - the ordered list: `m0001_baseline` creates the tables below, `m0002_login_failures` the login throttle's table, `m0003_shared_sign_in` the column `users.auth_subject`, `m0004_figure_brand` the column `figures.brand`, `m0005_line_presets` the table `line_presets`, `m0006_account_numbers` makes `users.id` `AUTOINCREMENT`. `migrate(connection, path)` applies each missing one in its own transaction and records it in `schema_migrations`; safe with several processes starting together; refuses a database with a version it does not know; copies an existing database first (`<db>.before-migration-NNNN`, two kept). `status(connection)` - (version, expected).
 
-## Tables (m0001 to m0005)
+## Tables (m0001 to m0006)
 
 | Table | Holds | Notes |
 | --- | --- | --- |
-| `users`, `user_settings`, `app_settings` | accounts, per-account JSON settings, app-wide settings (`oauth_config`) | `(oauth_provider, oauth_subject)` unique when linked; `users.auth_subject` (m0003, `TEXT NOT NULL DEFAULT ''`, unique where not empty): the master's account id a slave account is linked to ([shared-auth.md](shared-auth.md)) |
+| `users`, `user_settings`, `app_settings` | accounts, per-account JSON settings, app-wide settings (`oauth_config`) | `(oauth_provider, oauth_subject)` unique when linked; `users.auth_subject` (m0003, `TEXT NOT NULL DEFAULT ''`, unique where not empty): the master's account id a slave account is linked to ([shared-auth.md](shared-auth.md)); `users.id` is `AUTOINCREMENT` (m0006) |
 | `figures` | the shared catalogue | `created_by` SET NULL when the account goes; `attributes` JSON of extra imported fields; `brand` (m0004, `TEXT NOT NULL DEFAULT ''`, empty for figures from before it) |
 | `line_presets` (m0005) | what a product line fixes: `line`, `manufacturer`, `brand`, `category`, `scale`, `material` ([catalog.md](catalog.md)) | `line` unique without regard to (ASCII) case; `created_by` SET NULL when the account goes |
 | `price_observations` | market values per figure, newest = current | CASCADE with the figure; `user_id` SET NULL |
@@ -59,5 +59,6 @@ Deleting an account therefore needs no code beyond `DELETE FROM users` (foreign 
 ## Decisions and assumptions
 
 - A fresh baseline instead of DeckLedger's sixteen migrations: there is no older Ophir Figures database to upgrade.
+- An account number is never given out twice (m0006): sessions, the shared sign-in cookie and a slave's `auth_subject` name an account by nothing but its number.
 - Every user-entered amount is in EUR; only the retail price (MSRP) keeps its own currency, as catalogue data.
 - No background jobs: catalogue data comes from users, not from feeds, so nothing needs refreshing on a schedule.

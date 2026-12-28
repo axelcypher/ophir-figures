@@ -12,7 +12,7 @@
 | GET | `/api/figures/suggestions` | Autocomplete values: catalogue columns by frequency, characters, the account's own shops and storage places, `currencies`. |
 | GET | `/api/figures/<id>` | Detail: all columns, `attributes`, `created_by_name`, `can_delete`, and the account's `entries`, `preorders` (preorders.preorder_rows), `lists`, plus `prices` and `owners`. 404 when unknown. |
 | POST | `/api/figures` | Create. Fields as `clean_figure_fields` reads them; `market_value` adds a first price observation (`source` `import` with `from_import`); `force` skips the duplicate check. 409 `{error, duplicate_id}` for a duplicate. Fetches `image_url` at once; a failure comes back as `image_error`, the link is kept. 201 with the detail. |
-| PATCH | `/api/figures/<id>` | Update any subset; duplicate check against the merged row; a changed `image_url` is fetched again. |
+| PATCH | `/api/figures/<id>` | Update any subset; duplicate check against the merged row; a changed `image_url` is fetched first: when that fails, a picture the figure has stays with its link, and the failure comes back as `image_error`. |
 | DELETE | `/api/figures/<id>` | Only while no account uses it (409) and only by its creator or an admin (403). |
 | GET | `/api/search?q=&limit=` | Quick search: best-scored list items, at least two characters. |
 

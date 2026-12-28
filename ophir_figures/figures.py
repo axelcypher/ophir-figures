@@ -460,12 +460,18 @@ def update_figure(figure_id):
     duplicate = find_duplicate(connection, merged, exclude_id=figure_id)
     if duplicate and not payload.get("force"):
         return jsonify({"error": f"„{duplicate[1]}“ ist schon im Katalog ({duplicate[2]}).", "duplicate_id": duplicate[0]}), 409
-    connection.execute(f"UPDATE figures SET {','.join(f'{key}=?' for key in fields)}, updated_at=? WHERE id=?",
-                       (*fields.values(), now_iso(), figure_id))
     image_error = None
     if "image_url" in fields and fields["image_url"] != current["image_url"]:
-        connection.execute("UPDATE figures SET image_key='' WHERE id=?", (figure_id,))
-        image_error = try_image(connection, figure_id, fields["image_url"])
+        fields["image_key"] = ""
+        if fields["image_url"]:
+            try:
+                fields["image_key"] = download_image(fields["image_url"])
+            except ImageError as error:
+                image_error = str(error)
+                if current["image_key"]:   # the picture there is stays, with its link
+                    del fields["image_url"], fields["image_key"]
+    fields["updated_at"] = now_iso()
+    connection.execute(f"UPDATE figures SET {','.join(f'{key}=?' for key in fields)} WHERE id=?", (*fields.values(), figure_id))
     connection.commit()
     return jsonify({**figure_detail(figure_id, user_id()), "image_error": image_error})
 

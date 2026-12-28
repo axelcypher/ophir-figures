@@ -268,6 +268,14 @@ def test_a_lookalike_the_catalogue_does_not_have_is_created(client):
     assert apply(client, backup).get_json()["figures_created"] == 0, "restored again, both are found"
 
 
+def test_a_figure_with_another_jan_is_another_product(client):
+    figure = {"ref": 77, "name": "Hatsune Miku: Racing 2024 Ver.", "manufacturer": "Good Smile Company", "jan": "4580590999999"}
+    backup = {"format": "ophir-figures-backup", "figures": [figure], "collection": [{"figure_ref": 77}]}
+    assert apply(client, backup).get_json()["figures_created"] == 1
+    assert query("SELECT f.jan FROM collection_entries c JOIN figures f ON f.id=c.figure_id") == [{"jan": "4580590999999"}]
+    assert apply(client, backup).get_json()["figures_created"] == 0, "restored again, it is found"
+
+
 def test_the_rest_of_a_replaced_collection_comes_back_when_a_figure_is_gone(client):
     gone = client.post("/api/figures", json={"name": "Versehentlich angelegt"}).get_json()["id"]
     client.post("/api/collection", json={"figure_id": gone})

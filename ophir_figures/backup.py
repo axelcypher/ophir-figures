@@ -174,6 +174,9 @@ def match_figures(connection, figures):
         for key in (("jan", fields.get("jan")), ("link", fields.get("source_url")), ("name", name)):
             found.update(index.get(key, {}))
         for figure_id, row in found.items():
+            same_link = row["source_url"] and row["source_url"] == fields.get("source_url")
+            if row["jan"] and fields.get("jan") and row["jan"] != fields["jan"] and not same_link:
+                continue   # alike by name only: another product
             same = identity(row) == name and row["jan"] == fields.get("jan", "")
             common = sum(row[key] == value for key, value in fields.items())
             pairs.append((not same, -common, figure_id != ref, position, figure_id, ref))

@@ -237,7 +237,6 @@ def test_two_alike_preorders_both_come_back(client):
     assert [row["notes"] for row in query("SELECT notes FROM preorders WHERE user_id=2 ORDER BY id")] == ["Erstauflage", "Neuauflage"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-5: absichtlich doppelt angelegte Figuren (gleiche JAN) fallen beim Wiederherstellen zusammen, das Exemplar hängt danach an der falschen Figur")
 def test_copies_of_lookalikes_stay_with_their_own_figure(client):
     bonus = client.post("/api/figures", json={"name": "Hatsune Miku: Racing 2024 Bonus Ver.", "jan": "4580590123456", "force": True}).get_json()["id"]
     client.post("/api/collection", json={"figure_id": MIKU, "notes": "Standard"})
@@ -246,14 +245,38 @@ def test_copies_of_lookalikes_stay_with_their_own_figure(client):
     assert {row["notes"]: row["figure_id"] for row in query("SELECT * FROM collection_entries")} == {"Standard": MIKU, "Bonus": bonus}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-12: ist eine Figur der ersetzten Sammlung inzwischen gelöscht oder zusammengeführt, scheitert das Rückgängigmachen als Ganzes")
+def test_a_copy_goes_to_the_lookalike_with_the_same_details(client):
+    def create(scale):
+        return client.post("/api/figures", json={"name": "Zwilling", "manufacturer": "Alter", "scale": scale, "force": True}).get_json()["id"]
+    create("1/7")
+    large = create("1/4")
+    client.post("/api/collection", json={"figure_id": large})   # only this one is in the backup
+    backup = client.get("/api/export.json").get_json()
+    apply(client, backup, "replace")
+    assert [row["figure_id"] for row in query("SELECT * FROM collection_entries")] == [large]
+
+
+def test_a_lookalike_the_catalogue_does_not_have_is_created(client):
+    def figure(ref, scale):
+        return {"ref": ref, "name": "Zwilling", "manufacturer": "Alter", "scale": scale}
+    known = client.post("/api/figures", json=figure(0, "1/4")).get_json()["id"]
+    backup = {"format": "ophir-figures-backup", "figures": [figure(1, "1/7"), figure(2, "1/4")],
+              "collection": [{"figure_ref": 1, "notes": "klein"}, {"figure_ref": 2, "notes": "groß"}]}
+    assert client.post("/api/import/json/preview", json={"data": backup}).get_json()["figures_new"] == 1
+    assert apply(client, backup).get_json()["figures_created"] == 1
+    owned = {row["notes"]: (row["figure_id"], row["scale"]) for row in query("SELECT c.notes,c.figure_id,f.scale FROM collection_entries c JOIN figures f ON f.id=c.figure_id")}
+    assert owned["groß"] == (known, "1/4") and owned["klein"][1] == "1/7"
+    assert apply(client, backup).get_json()["figures_created"] == 0, "restored again, both are found"
+
+
 def test_the_rest_of_a_replaced_collection_comes_back_when_a_figure_is_gone(client):
     gone = client.post("/api/figures", json={"name": "Versehentlich angelegt"}).get_json()["id"]
     client.post("/api/collection", json={"figure_id": gone})
     client.post("/api/collection", json={"figure_id": MIKU, "notes": "wertvoll"})
     answer = apply(client, {"format": "ophir-figures-backup", "figures": [], "collection": []}, "replace")
     client.delete(f"/api/figures/{gone}")
-    assert undo(client, answer).status_code == 200
+    taken_back = undo(client, answer)
+    assert taken_back.status_code == 200 and taken_back.get_json()["skipped"] == 1
     assert "wertvoll" in [row["notes"] for row in query("SELECT notes FROM collection_entries")]
 
 

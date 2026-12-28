@@ -55,7 +55,6 @@ def places_and_camera(payload):
 
 # ---- Replacing and removing ---------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-6: lädt ein neuer Bild-Link nicht, ist auch das bisherige Bild der Figur weg")
 @pytest.mark.parametrize("how", ["uploaded", "from a link"])
 def test_a_new_link_that_does_not_load_leaves_the_picture(client, fake_fetch, how):
     fake_fetch.pages[LINK] = ("image/png", png_bytes())
@@ -214,8 +213,10 @@ def test_two_requests_for_a_new_thumbnail_both_get_it(client, monkeypatch):
 
 # ---- While a picture is being fetched -----------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-18: solange beim Anlegen oder Ändern einer Figur ein Bild lädt, kann kein Konto etwas speichern (nach 10 s Fehler 500)")
-@pytest.mark.parametrize("change", ["create", "update"])
+@pytest.mark.parametrize("change", [
+    pytest.param("create", marks=pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-18: solange beim Anlegen einer Figur ein Bild lädt, kann kein Konto etwas speichern (nach 10 s Fehler 500)")),
+    "update",
+])
 def test_others_can_save_while_a_picture_loads(client, monkeypatch, change):
     saved = []
 
@@ -246,6 +247,19 @@ def shared_photo(client, anonymous):
     client.post("/api/collection", json={"figure_id": MIKU})
     client.put("/api/account/public-profile", json={"slug": "sammlung", "enabled": True})
     return lambda size: anonymous.get(f"/u/sammlung/images/{MIKU}?size={size}")
+
+
+def test_a_shared_photo_does_not_say_where_it_was_taken(shared_photo):
+    answer = shared_photo("full")
+    assert answer.status_code == 200
+    assert places_and_camera(answer.data) == ({}, None)
+
+
+def test_a_shared_photo_is_large_and_the_stored_original_stays_as_it_was(shared_photo, client):
+    assert Image.open(io.BytesIO(shared_photo("full").data)).size == (300, 200), "a small photo is not blown up"
+    assert full(client).data == photo(), "signed in, the original is still there"
+    upload(client, photo(size=(3200, 2400)), name="foto.jpg")
+    assert Image.open(io.BytesIO(shared_photo("full").data)).size == (1600, 1200)
 
 
 def test_a_thumbnail_does_not_say_where_the_photo_was_taken(shared_photo, client):

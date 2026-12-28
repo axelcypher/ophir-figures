@@ -147,4 +147,4 @@ def public_figure_image(slug, figure_id):
     owner = public_owner(slug)
     if not owner or figure_id not in shared_figure_ids(owner[0], owner[1]):
         return Response(status=404)
-    return serve_figure_image(figure_id, "full" if request.args.get("size") == "full" else "thumb")
+    return serve_figure_image(figure_id, "public" if request.args.get("size") == "full" else "thumb")

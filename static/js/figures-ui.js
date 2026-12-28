@@ -516,8 +516,11 @@ async function openWishDialog(figureId){
     </div>
     <div class="dl-modal-actions"><button type="button" class="secondary-button" data-dialog-close>Abbrechen</button><span class="spacer"></span><button type="button" class="primary-button" id="wish-save">Speichern</button></div>`});
   $$('[data-dialog-close]',modal).forEach(button=>button.onclick=closeDialog);
+  const shown=fieldValues(modal);
   $('#wish-save',modal).onclick=async()=>{
     const values=fieldValues(modal);
+    // The fields show the first list's entry: a list the figure is already on only gets what was changed here.
+    const changed=Object.fromEntries(Object.entries(values).filter(([key,value])=>value!==shown[key]));
     try{
       const newName=$('#wish-new-list',modal).value.trim();
       const chosen=$$('[data-wish-list]',modal).filter(box=>box.checked).map(box=>Number(box.dataset.wishList));
@@ -525,7 +528,10 @@ async function openWishDialog(figureId){
       for(const list of state.boot.watchlists){
         if(memberships.has(list.id)&&!chosen.includes(list.id))await del(`/api/watchlists/${list.id}/figures/${figure.id}`);
       }
-      for(const listId of chosen)await post(`/api/watchlists/${listId}/figures`,{figure_id:figure.id,...values});
+      for(const listId of chosen){
+        const fields=memberships.has(listId)?changed:values;
+        if(!memberships.has(listId)||Object.keys(fields).length)await post(`/api/watchlists/${listId}/figures`,{figure_id:figure.id,...fields});
+      }
       closeDialog();toast('Wunschlisten gespeichert');afterChange();
     }catch(error){toast(error.message)}
   };

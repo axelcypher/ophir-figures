@@ -21,7 +21,7 @@ from flask import Response, jsonify, request
 
 from .collection import CONDITIONS, clean_entry_fields
 from .config import APP_NAME, jload, now_iso
-from .figures import TEXT_FIELDS, clean_figure_fields, find_duplicate, in_use
+from .figures import TEXT_FIELDS, clean_figure_fields, fold_key, in_use
 from .preorders import STATUSES, clean_preorder_fields
 from .prices import market_value_sql
 from .schema import ensure_user_lists
@@ -146,8 +146,33 @@ def read_backup(payload):
 
 
 def match_figures(connection, figures):
-    """{ref: existing figure id or None (to be created)}."""
-    return {ref: (duplicate[0] if (duplicate := find_duplicate(connection, fields)) else None) for ref, fields in figures.items()}
+    """{ref: existing figure id or None (to be created)}. The catalogue may hold lookalikes on
+    purpose, so every pair find_duplicate would accept is weighed: the same name, manufacturer,
+    edition and JAN first, then the most fields in common -- and no figure is taken twice."""
+    def identity(figure):
+        return fold_key(figure.get("name"), figure.get("manufacturer"), figure.get("edition"))
+    catalogue = [dict(row) for row in connection.execute("SELECT * FROM figures ORDER BY id")]
+    index = {}
+    for row in catalogue:
+        for key in (("jan", row["jan"]), ("link", row["source_url"]), ("name", identity(row))):
+            if key[1]:
+                index.setdefault(key, {})[row["id"]] = row
+    pairs = []
+    for position, (ref, fields) in enumerate(figures.items()):
+        name = identity(fields)
+        found = {}
+        for key in (("jan", fields.get("jan")), ("link", fields.get("source_url")), ("name", name)):
+            found.update(index.get(key, {}))
+        for figure_id, row in found.items():
+            same = identity(row) == name and row["jan"] == fields.get("jan", "")
+            common = sum(row[key] == value for key, value in fields.items())
+            pairs.append((not same, -common, figure_id != ref, position, figure_id, ref))
+    matches, taken = dict.fromkeys(figures), set()
+    for *_, figure_id, ref in sorted(pairs, key=lambda pair: pair[:5]):
+        if matches[ref] is None and figure_id not in taken:
+            matches[ref] = figure_id
+            taken.add(figure_id)
+    return matches
 
 
 @app.post("/api/import/json/preview")
@@ -291,7 +316,11 @@ def undo_import(operation_id):
     delete("watchlists", changes.get("watchlists"), "user_id=? AND is_default=0")
     delete("collection_entries", changes.get("entries"), "user_id=?")
     delete("preorders", changes.get("preorders"), "user_id=?")
+    skipped = 0
     for row in changes.get("replaced") or []:
+        if not connection.execute("SELECT 1 FROM figures WHERE id=?", (row["figure_id"],)).fetchone():
+            skipped += 1   # its figure was deleted or merged since; the rest comes back
+            continue
         if row.get("preorder_id") and not connection.execute("SELECT 1 FROM preorders WHERE id=?", (row["preorder_id"],)).fetchone():
             row["preorder_id"] = None   # deleted since; the copies stay
         columns = [key for key in row if key != "id"]
@@ -302,4 +331,4 @@ def undo_import(operation_id):
             connection.execute("DELETE FROM figures WHERE id=? AND created_by=?", (figure_id, uid))
     connection.execute("UPDATE import_operations SET undone_at=? WHERE id=?", (now_iso(), operation_id))
     connection.commit()
-    return jsonify({"undone": True})
+    return jsonify({"undone": True, **({"skipped": skipped} if skipped else {})})

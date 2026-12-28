@@ -17,15 +17,15 @@ Backup format (`format: "ophir-figures-backup"`, `version: 1`): `figures` (catal
 
 Restore:
 
-- Each figure is matched with `figures.find_duplicate`; missing ones are created (credited to the restoring account).
+- Each figure is matched by the rules of `figures.find_duplicate` (`match_figures`): among several candidates the one with the same name, manufacturer, edition and JAN, then the most equal fields; no catalogue figure is used for two figures of the backup. Missing ones are created (credited to the restoring account).
 - Preorders already present (same figure, shop, order date and order number) are skipped; new ones get their events back. Booked collection rows keep their link through `preorder_index`.
 - `replace` deletes the collection first and remembers the rows; `add` appends.
 - Wishlists are merged: the default list into the default list, others by name (created when missing).
-- `import_operations.changes` records created figures, rows, preorders, lists, list entries and replaced rows. Undo deletes what was added, puts replaced rows back (dropping a `preorder_id` whose preorder is gone) and deletes created figures nothing uses any more.
+- `import_operations.changes` records created figures, rows, preorders, lists, list entries and replaced rows. Undo deletes what was added, puts replaced rows back (dropping a `preorder_id` whose preorder is gone; a row whose figure is gone is left out and counted in the answer, `skipped`) and deletes created figures nothing uses any more.
 
 ## Dependencies
 
-- `figures` (`clean_figure_fields`, `find_duplicate`, `in_use`), `collection.clean_entry_fields`, `preorders.clean_preorder_fields`, `schema.ensure_user_lists`, `prices.market_value_sql`
+- `figures` (`clean_figure_fields`, `fold_key`, `in_use`), `collection.clean_entry_fields`, `preorders.clean_preorder_fields`, `schema.ensure_user_lists`, `prices.market_value_sql`
 
 ## Decisions and assumptions
 

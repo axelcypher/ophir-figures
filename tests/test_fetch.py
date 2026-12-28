@@ -169,7 +169,6 @@ def cut_short(handler):
     handler.wfile.write(PAGE)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-9: bricht die Verbindung mitten in der Antwort ab, endet die Anfrage mit Fehler 500 statt mit einer Meldung, und eine Figur mit so einem Bildlink wird gar nicht angelegt")
 def test_a_picture_cut_off_on_the_way_does_not_keep_the_figure_from_being_created(shop, client):
     shop.answers["/bild.png"] = cut_short
     answer = client.post("/api/figures", json={"name": "Neue Figur", "image_url": f"{shop.base}/bild.png"})
@@ -177,7 +176,6 @@ def test_a_picture_cut_off_on_the_way_does_not_keep_the_figure_from_being_create
     assert query("SELECT name FROM figures WHERE name='Neue Figur'")
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-10: eine unlesbare Adresse wie http://[kaputt ergibt Fehler 500 statt einer Meldung")
 @pytest.mark.parametrize("way", ["link", "redirect"])
 def test_an_unreadable_address_is_a_message(shop, client, way):
     shop.answers["/figur"] = redirect("http://[kaputt")

@@ -8,7 +8,7 @@ from flask import jsonify, request
 from werkzeug.security import generate_password_hash
 
 from .config import OAUTH_CONFIG_DEFAULTS, OAUTH_CONFIG_PATH, jload, now_iso
-from .web import admin_required, app, db, user_id
+from .web import admin_required, app, db, open_session, user_id
 from .schema import ensure_user_lists
 from .auth import resolve_oauth_config
 from .shared_auth import refuse_when_slave
@@ -108,8 +108,11 @@ def admin_update_user(target_id):
             fields.append(f"{key}=?")
             values.append(value)
     if p.get("password"):
+        password_hash = generate_password_hash(str(p["password"]))
         fields.append("password_hash=?")
-        values.append(generate_password_hash(str(p["password"])))
+        values.append(password_hash)
+        if target_id == user_id():
+            open_session(target_id, password_hash)   # this browser stays signed in
     if p.get("unlink_oauth"):
         fields += ["oauth_provider=''", "oauth_subject=''"]
     if not fields:

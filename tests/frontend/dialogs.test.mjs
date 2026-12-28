@@ -1,6 +1,6 @@
 // The dialogs that write: what is saved is what was meant, an untouched dialog changes nothing,
 // "Rückgängig" brings back what was there, and texts from the shared catalogue stay texts.
-// Known faults are marked { todo: 'BUG OF-…' }: they fail today, and the mark goes with the fault.
+// A known fault would be marked { todo: 'BUG OF-…' }: it fails today, and the mark goes with the fault.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { chromePath, startBrowser, startServer } from './harness.mjs';
@@ -84,7 +84,7 @@ describe('dialogs in the browser', { skip }, () => {
     assert.deepEqual(page.problems.splice(0), []);
   });
 
-  test('a removed copy that comes back still belongs to its preorder', { todo: 'BUG OF-22: „Rückgängig“ verwirft die Verbindung zur Vorbestellung, deren nächste Korrektur erreicht das Exemplar nicht mehr' }, async () => {
+  test('a removed copy that comes back still belongs to its preorder', async () => {
     const order = await api('/api/preorders', 'POST', { figure_id: REM, price: 60, status: 'delivered' });
     await open(REM, 'copies');
     await click('[data-delete-entry]');
@@ -117,7 +117,7 @@ describe('dialogs in the browser', { skip }, () => {
     assert.deepEqual(await wishes(), { [own.id]: [80, 'nur mit Karton'], [second.id]: [80, 'gebraucht'] });
   });
 
-  test('a wish that is refused leaves no empty list behind', { todo: 'BUG OF-23: die neue Liste ist angelegt, bevor der Zielpreis geprüft ist' }, async () => {
+  test('a wish that is refused leaves no empty list behind', async () => {
     const names = () => page.evaluate(`api('/api/watchlists').then(answer=>(answer.lists||answer).map(list=>list.name))`);
     const before = await names();
     await page.evaluate(`(openWishDialog(${TWINS}),1)`);
@@ -129,7 +129,7 @@ describe('dialogs in the browser', { skip }, () => {
     assert.deepEqual(await names(), before);
   });
 
-  test('the heart of a figure on a second list takes it off that list', { todo: 'BUG OF-25: das Herz fragt immer die Standardliste' }, async () => {
+  test('the heart of a figure on a second list takes it off that list', async () => {
     const second = await api('/api/watchlists', 'POST', { name: 'Geburtstag' });
     await api(`/api/watchlists/${second.id}/figures`, 'POST', { figure_id: TWINS, target_price: 150 });
     await page.evaluate(`refreshCounts().then(()=>1)`);
@@ -137,6 +137,18 @@ describe('dialogs in the browser', { skip }, () => {
     await click(`.fig-tile[data-figure="${TWINS}"] [data-wish].active`);
     await page.waitFor(`document.querySelector('.toast')`, { message: 'the answer' });
     assert.deepEqual((await figure(TWINS)).lists, []);
+  });
+
+  test('the heart in the catalogue shows the lists of a figure that is only on a second one', async () => {
+    const second = await api('/api/watchlists', 'POST', { name: 'Messe' });
+    await api(`/api/watchlists/${second.id}/figures`, 'POST', { figure_id: TWINS });
+    await page.evaluate(`refreshCounts().then(()=>1)`);
+    await page.route('catalog');
+    await click(`.fig-tile[data-figure="${TWINS}"] [data-wish].active`);
+    await shown(`#wish-dialog [data-wish-list="${second.id}"]:checked`);
+    assert.deepEqual((await figure(TWINS)).lists.map(list => list.list_id), [second.id]);
+    await api(`/api/watchlists/${second.id}`, 'DELETE');
+    await page.evaluate(`refreshCounts().then(()=>1)`);
   });
 
   test('a restore is previewed, replaces the collection and can be taken back', async () => {
@@ -214,7 +226,7 @@ describe('dialogs in the browser', { skip }, () => {
     assert.deepEqual(page.problems.splice(0), []);
   });
 
-  test('a price in a currency the form does not know keeps it', { todo: 'BUG OF-20: gespeichert wird JPY mit demselben Betrag' }, async () => {
+  test('a price in a currency the form does not know keeps it', async () => {
     await api(`/api/figures/${TWINS}`, 'PATCH', { msrp: 899, msrp_currency: 'SEK' });
     await open(TWINS);
     await click('[data-figure-action="edit"]');
@@ -226,7 +238,7 @@ describe('dialogs in the browser', { skip }, () => {
     assert.deepEqual([msrp, msrp_currency, description], [899, 'SEK', 'Nur die Beschreibung geändert']);
   });
 
-  test('an unfinished source link does not lock the info tab', { todo: 'BUG OF-21: „https://“ lässt den Reiter „Info“ abbrechen' }, async () => {
+  test('an unfinished source link does not lock the info tab', async () => {
     await open(TWINS, 'copies');
     await page.evaluate(`(state.modalFigure.source_url='https://',1)`);   // as the catalogue may have it
     await click('[data-figure-tab="info"]');
@@ -234,7 +246,7 @@ describe('dialogs in the browser', { skip }, () => {
     assert.deepEqual(page.problems.splice(0), []);
   });
 
-  test('a second click on the save button adds nothing twice', { todo: 'BUG OF-24: „Hinzufügen“ und „Vorbestellung anlegen“ werden beim Speichern nicht gesperrt' }, async () => {
+  test('a second click on the save button adds nothing twice', async () => {
     const twice = selector => page.evaluate(`(()=>{const button=document.querySelector(${js(selector)});button.click();button.click();return 1})()`);
     const id = (await api('/api/figures', 'POST', { name: 'Doppelklick' })).id;
     await open(id);

@@ -28,10 +28,17 @@ def total_of(row):
     return round((row["price"] or 0) + (row["shipping"] or 0), 2)
 
 
+def later_month(release, other):
+    """Whether a release is in a later month than another, compared only as precisely as both are
+    known: "2026-12" is not later than "2026"."""
+    precision = min(len(release), len(other), 7)
+    return release[:precision] > other[:precision]
+
+
 def delays_of(events):
     """How often the expected release moved to a later month."""
     return sum(1 for event in events if event["kind"] == "release" and event["old_value"] and event["new_value"]
-               and event["new_value"][:7] > event["old_value"][:7])
+               and later_month(event["new_value"], event["old_value"]))
 
 
 def preorder_rows(uid, where="1=1", params=()):
@@ -66,7 +73,8 @@ def preorder_rows(uid, where="1=1", params=()):
 def preorder_stats(rows):
     open_rows = [row for row in rows if row["status"] in OPEN_STATUSES]
     this_month = today_iso()[:7]
-    upcoming = sorted({row["expected_release"][:7] for row in open_rows if row["expected_release"]})
+    # A release known only by its year counts as the end of that year.
+    upcoming = sorted({row["expected_release"][:7] for row in open_rows if row["expected_release"]}, key=lambda month: month if len(month) > 4 else f"{month}-13")
     return {
         "open": len(open_rows),
         "open_copies": sum(row["quantity"] for row in open_rows),
@@ -74,8 +82,8 @@ def preorder_stats(rows):
         "open_total": round(sum(row["total"] or 0 for row in open_rows), 2),
         "paid": round(sum(row["paid"] or 0 for row in open_rows), 2),
         "due_this_month": sum(1 for row in open_rows if row["expected_release"][:7] == this_month),
-        "overdue": sum(1 for row in open_rows if row["expected_release"] and row["expected_release"][:7] < this_month),
-        "next_month": next((month for month in upcoming if month >= this_month), upcoming[-1] if upcoming else ""),
+        "overdue": sum(1 for row in open_rows if row["expected_release"] and later_month(this_month, row["expected_release"])),
+        "next_month": next((month for month in upcoming if not later_month(this_month, month)), upcoming[-1] if upcoming else ""),
         "delivered": sum(1 for row in rows if row["status"] == "delivered"),
         "cancelled": sum(1 for row in rows if row["status"] == "cancelled"),
         "postponed": sum(1 for row in open_rows if row["delays"]),
@@ -212,7 +220,7 @@ def create_preorder():
     if error:
         return jsonify({"error": error}), 400
     fields.setdefault("expected_release", figure["release_date"])
-    fields.setdefault("ordered_at", today_iso())
+    fields["ordered_at"] = fields.get("ordered_at") or today_iso()
     stamp = now_iso()
     columns = ["user_id", "figure_id", "created_at", "updated_at", *fields]
     cursor = connection.execute(f"INSERT INTO preorders({','.join(columns)}) VALUES({','.join('?' for _ in columns)})",

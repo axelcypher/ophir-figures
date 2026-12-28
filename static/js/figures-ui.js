@@ -71,7 +71,8 @@ function wireFigureGrid(grid){
 function defaultListId(){return state.boot.watchlists.find(list=>list.is_default)?.id}
 
 async function toggleWish(figureId,button){
-  const listId=defaultListId(),active=button?.classList.contains('active');
+  // In the view of a wishlist the heart means that list, elsewhere the default one.
+  const listId=(state.route==='watchlist'&&state.watchlistId)||defaultListId(),active=button?.classList.contains('active');
   try{
     if(active){
       const result=await del(`/api/watchlists/${listId}/figures/${figureId}`);
@@ -86,7 +87,10 @@ async function toggleWish(figureId,button){
     const figure=state.gridFigures.find(item=>item.id===figureId);if(figure)figure.wished=!active;
     refreshCounts();
     if(state.route==='watchlist')renderWatchlist(state.watchlistId);
-  }catch(error){toast(error.message)}
+  }catch(error){
+    if(active&&error.status===404)return openWishDialog(figureId);   // only on another list: show which
+    toast(error.message);
+  }
 }
 
 async function quickAddCopy(figureId){
@@ -337,6 +341,13 @@ function preorderLine(item){
   return parts.filter(Boolean).map(escapeHtml).join(' · ');
 }
 
+// The source as a link named after its host; one that cannot be read stays text.
+function sourceLink(url){
+  let host='';
+  try{host=new URL(url).hostname}catch{}
+  return host?`<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(host)}</a>`:escapeHtml(url);
+}
+
 function figureTabHtml(figure){
   const tab=state.modalTab;
   if(tab==='copies'){
@@ -364,7 +375,7 @@ function figureTabHtml(figure){
   const attributes=Object.entries(figure.attributes||{});
   return `${figure.description?`<p class="fig-description">${escapeHtml(figure.description)}</p>`:'<p class="muted">Keine Beschreibung.</p>'}
     <dl class="fig-facts">
-      ${factRow('Quelle',figure.source_url?`<a href="${escapeHtml(figure.source_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(new URL(figure.source_url).hostname)}</a>`:'')}
+      ${factRow('Quelle',figure.source_url?sourceLink(figure.source_url):'')}
       ${factRow('Angelegt',`${date(figure.created_at)}${figure.created_by_name?` von ${escapeHtml(figure.created_by_name)}`:''}`)}
       ${factRow('Sammler',figure.owners?plural(figure.owners,'Konto hat sie','Konten haben sie'):'')}
       ${attributes.map(([key,value])=>factRow(escapeHtml(key),escapeHtml(value))).join('')}
@@ -379,7 +390,7 @@ function wireFigureTab(figure){
   $$('[data-delete-entry]',body).forEach(button=>button.onclick=async()=>{
     try{
       const {deleted}=await del(`/api/collection/${button.dataset.deleteEntry}`);
-      toast('Exemplar entfernt','Rückgängig',async()=>{const {id,user_id,created_at,updated_at,preorder_id,...fields}=deleted;await post('/api/collection',fields);afterChange()});
+      toast('Exemplar entfernt','Rückgängig',async()=>{const {id,user_id,created_at,updated_at,...fields}=deleted;await post('/api/collection',fields);afterChange()});
       afterChange();
     }catch(error){toast(error.message)}
   });
@@ -449,14 +460,14 @@ async function openEntryDialog(figure,entry=null){
     ${datalist('shop-suggestions',suggestions.shop)}${datalist('location-suggestions',suggestions.location)}
     <div class="dl-modal-actions"><button type="button" class="secondary-button" data-dialog-close>Abbrechen</button><span class="spacer"></span><button type="button" class="primary-button" id="entry-save">${entry?'Speichern':'Hinzufügen'}</button></div>`});
   $$('[data-dialog-close]',modal).forEach(button=>button.onclick=closeDialog);
-  $('#entry-save',modal).onclick=async()=>{
+  $('#entry-save',modal).onclick=event=>saveOnce(event.currentTarget,async()=>{
     const values=fieldValues(modal);
     try{
       if(entry)await patch(`/api/collection/${entry.id}`,values);
       else await post('/api/collection',{figure_id:figure.id,...values});
       closeDialog();toast(entry?'Exemplar gespeichert':'Zur Sammlung hinzugefügt');state.suggestions=null;afterChange();
     }catch(error){toast(error.message)}
-  };
+  });
 }
 
 // ---- Preorders ----------------------------------------------------------------------------------
@@ -473,7 +484,7 @@ async function openPreorderDialog(figure,preorder=null,prefill={}){
       <label class="dl-field"><span>Erwartet</span><input class="dl-control" data-field="expected_release" placeholder="z. B. 2026-03" value="${value('expected_release')}"></label>
       <label class="dl-field"><span>Shop</span><input class="dl-control" data-field="shop" list="preorder-shop-suggestions" value="${value('shop')}"></label>
       <label class="dl-field"><span>Bestellnummer</span><input class="dl-control" data-field="order_number" value="${value('order_number')}"></label>
-      <label class="dl-field"><span>Bestellt am</span><input class="dl-control" data-field="ordered_at" placeholder="heute" value="${value('ordered_at')}"></label>
+      <label class="dl-field"><span>Bestellt am</span><input class="dl-control" data-field="ordered_at" ${preorder?'':'placeholder="heute"'} value="${value('ordered_at')}"></label>
       <label class="dl-field"><span>Anzahl</span><input class="dl-control" data-field="quantity" type="number" min="1" max="99" value="${item.quantity}"></label>
       <label class="dl-field"><span>Preis gesamt (€)</span><input class="dl-control" data-field="price" inputmode="decimal" value="${amountValue(item.price)}"></label>
       <label class="dl-field"><span>Versand & Gebühren (€)</span><input class="dl-control" data-field="shipping" inputmode="decimal" value="${amountValue(item.shipping)}"></label>
@@ -487,14 +498,14 @@ async function openPreorderDialog(figure,preorder=null,prefill={}){
     <p class="muted">„Angekommen“ bucht die Exemplare als neu und versiegelt in die Sammlung, mit dem Preis je Stück inklusive Versand.</p>
     <div class="dl-modal-actions">${preorder?'<button type="button" class="secondary-button danger" id="preorder-delete">Löschen</button>':'<button type="button" class="secondary-button" data-dialog-close>Abbrechen</button>'}<span class="spacer"></span><button type="button" class="primary-button" id="preorder-save">${preorder?'Speichern':'Vorbestellung anlegen'}</button></div>`});
   $$('[data-dialog-close]',modal).forEach(button=>button.onclick=closeDialog);
-  $('#preorder-save',modal).onclick=async()=>{
+  $('#preorder-save',modal).onclick=event=>saveOnce(event.currentTarget,async()=>{
     const values=fieldValues(modal);
     try{
       if(preorder)await patch(`/api/preorders/${preorder.id}`,values);
       else await post('/api/preorders',{figure_id:figure.id??figure.figure_id,...values});
       closeDialog();toast(values.status==='delivered'&&preorder?.status!=='delivered'?'Angekommen – in die Sammlung gebucht':preorder?'Vorbestellung gespeichert':'Vorbestellung angelegt');state.suggestions=null;afterChange();
     }catch(error){toast(error.message)}
-  };
+  });
   $('#preorder-delete',modal)?.addEventListener('click',async()=>{
     if(!confirm('Diese Vorbestellung löschen? Bereits eingebuchte Exemplare bleiben in der Sammlung.'))return;
     try{await del(`/api/preorders/${preorder.id}`);closeDialog();toast('Vorbestellung gelöscht');afterChange()}catch(error){toast(error.message)}
@@ -517,14 +528,20 @@ async function openWishDialog(figureId){
     <div class="dl-modal-actions"><button type="button" class="secondary-button" data-dialog-close>Abbrechen</button><span class="spacer"></span><button type="button" class="primary-button" id="wish-save">Speichern</button></div>`});
   $$('[data-dialog-close]',modal).forEach(button=>button.onclick=closeDialog);
   const shown=fieldValues(modal);
-  $('#wish-save',modal).onclick=async()=>{
+  $('#wish-save',modal).onclick=event=>saveOnce(event.currentTarget,async()=>{
     const values=fieldValues(modal);
     // The fields show the first list's entry: a list the figure is already on only gets what was changed here.
     const changed=Object.fromEntries(Object.entries(values).filter(([key,value])=>value!==shown[key]));
     try{
       const newName=$('#wish-new-list',modal).value.trim();
       const chosen=$$('[data-wish-list]',modal).filter(box=>box.checked).map(box=>Number(box.dataset.wishList));
-      if(newName)chosen.push((await post('/api/watchlists',{name:newName})).id);
+      if(newName){
+        const list=await post('/api/watchlists',{name:newName});
+        // Refused (the target price is no amount): the new list goes again, so that the next try can create it.
+        try{await post(`/api/watchlists/${list.id}/figures`,{figure_id:figure.id,...values})}
+        catch(error){await del(`/api/watchlists/${list.id}`).catch(()=>{});throw error}
+        $('#wish-new-list',modal).value='';
+      }
       for(const list of state.boot.watchlists){
         if(memberships.has(list.id)&&!chosen.includes(list.id))await del(`/api/watchlists/${list.id}/figures/${figure.id}`);
       }
@@ -534,7 +551,7 @@ async function openWishDialog(figureId){
       }
       closeDialog();toast('Wunschlisten gespeichert');afterChange();
     }catch(error){toast(error.message)}
-  };
+  });
 }
 
 // ---- Pictures -----------------------------------------------------------------------------------
@@ -585,7 +602,7 @@ async function openFigureForm(prefill={},{figureId=null,importResult=null}={}){
   const [suggestions]=await Promise.all([loadSuggestions().catch(()=>({})),loadLinePresets().catch(()=>null)]);
   const editing=Boolean(figureId);
   const value=key=>escapeHtml(prefill[key]??'');
-  const currencies=suggestions.currencies||['JPY','EUR','USD'];
+  const currencies=[...new Set([...(suggestions.currencies||['JPY','EUR','USD']),prefill.msrp_currency||'JPY'])];
   const input=([key,label,wide,list,placeholder])=>`<label class="dl-field${wide?' dl-field-wide':''}"><span>${label}</span><input class="dl-control" data-field="${key}" ${list?`list="suggest-${list}"`:''} ${placeholder?`placeholder="${placeholder}"`:''} value="${value(key)}" autocomplete="off"></label>`;
   const section=(title,body,extra='')=>`<section class="fig-form-section"><h3>${title}</h3>${extra}<div class="dl-grid fig-form-grid">${body}</div></section>`;
   const modal=openDialog({id:'figure-form',eyebrow:'KATALOG',title:editing?'Figur bearbeiten':'Figur anlegen',wide:true,stack:editing,
@@ -612,7 +629,10 @@ async function openFigureForm(prefill={},{figureId=null,importResult=null}={}){
   $$('[data-dialog-close]',modal).forEach(button=>button.onclick=closeDialog);
   let offer=importResult?.offer||null,fromImport=Boolean(importResult);
   const fill=fields=>{
-    for(const [key,fieldValue] of Object.entries(fields)){const input=$(`[data-field="${key}"]`,modal);if(input&&fieldValue!=null)input.value=fieldValue}
+    for(const [key,fieldValue] of Object.entries(fields)){const input=$(`[data-field="${key}"]`,modal);if(!input||fieldValue==null)continue;
+      if(key==='msrp_currency'&&![...input.options].some(option=>option.value===fieldValue))input.add(new Option(fieldValue));
+      input.value=fieldValue;
+    }
   };
   const presets=wireLinePreset(modal,{applyNow:!editing&&Boolean(prefill.line)});
   if(importResult?.preset)presets.filledBy(importResult.preset);

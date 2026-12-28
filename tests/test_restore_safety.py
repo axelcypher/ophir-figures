@@ -228,7 +228,6 @@ def test_copies_come_back_without_a_preorder_deleted_in_the_meantime(client):
 
 # ---- what a restore still gets wrong -------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-4: von zwei Vorbestellungen derselben Figur ohne unterschiedliche Shop-, Datums- und Nummernangabe stellt die Wiederherstellung nur die erste wieder her")
 def test_two_alike_preorders_both_come_back(client):
     client.post("/api/preorders", json={"figure_id": REM, "status": "delivered", "ordered_at": "", "price": 80, "notes": "Erstauflage"})
     client.post("/api/preorders", json={"figure_id": REM, "status": "paid", "ordered_at": "", "price": 120, "notes": "Neuauflage"})
@@ -280,7 +279,6 @@ def test_the_rest_of_a_replaced_collection_comes_back_when_a_figure_is_gone(clie
     assert "wertvoll" in [row["notes"] for row in query("SELECT notes FROM collection_entries")]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-13: nach zwei ersetzenden Wiederherstellungen lässt das Rückgängigmachen der ersten deren Einträge stehen")
 def test_two_replacing_restores_are_taken_back_one_after_the_other(client):
     client.post("/api/collection", json={"figure_id": MIKU, "notes": "ursprünglich"})
     answers = [apply(client, {"format": "ophir-figures-backup", "figures": [{"ref": 1, "name": "figma Rem"}], "collection": [{"figure_ref": 1, "notes": note}]}, "replace")
@@ -309,7 +307,6 @@ def test_a_gift_costs_nothing_and_an_unknown_price_is_empty(client):
     assert [row[header.index("Kaufpreis (EUR)")] for row in rows] == ["0,00", ""]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-32: Texte, die mit = + - oder @ beginnen, kommen unverändert in die Tabelle, Excel führt sie beim Öffnen als Formel aus")
 @pytest.mark.parametrize("table", ["export.csv", "export/preorders.csv"])
 def test_csv_cells_are_never_formulas(client, table):
     for number, text in enumerate(("=1+1", "+49 123", "-2+3", "@SUM(A1)")):
@@ -327,3 +324,17 @@ def test_the_download_is_a_json_file_in_plain_utf_8(client):
     assert "attachment; filename=ophir-figures-backup-" in answer.headers["Content-Disposition"]
     assert "Größte Wünsche" in answer.data.decode("utf-8"), "readable, not escaped"
     assert json.loads(answer.data)["watchlists"][1]["name"] == "Größte Wünsche"
+
+
+def test_an_unfinished_link_in_a_backup_does_not_stop_the_restore(client):
+    answer = apply(client, {"format": "ophir-figures-backup", "figures": [{"ref": 1, "name": "Alte Figur", "source_url": "https://"}], "collection": [{"figure_ref": 1}]})
+    assert answer.get_json()["collection"] == 1
+    assert query("SELECT source_url FROM figures WHERE name='Alte Figur'") == [{"source_url": ""}]
+
+
+def test_of_two_alike_preorders_the_missing_one_comes_back(client):
+    first, second = (client.post("/api/preorders", json={"figure_id": REM, "price": price}).get_json()["id"] for price in (50, 70))
+    backup = client.get("/api/export.json").get_json()
+    client.delete(f"/api/preorders/{first}")
+    assert apply(client, backup).get_json()["preorders_skipped"] == 1
+    assert sorted(row["price"] for row in query("SELECT price FROM preorders")) == [50, 70]

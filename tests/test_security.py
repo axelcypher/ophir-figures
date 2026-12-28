@@ -73,11 +73,12 @@ def test_a_session_another_app_signed_with_the_same_key_is_refused(anonymous):
     salt; one of them must not sign anybody in here."""
     other_app = SecureCookieSessionInterface().get_signing_serializer(ophir_figures.app)
     user_id = query("SELECT id FROM users WHERE username = ?", (DEMO[0],))[0]["id"]
-    anonymous.set_cookie("ophir_figures_session", other_app.dumps({"user_id": user_id}))
+    mark = ophir_figures.web.password_mark(query("SELECT password_hash FROM users WHERE id=?", (user_id,))[0]["password_hash"])
+    anonymous.set_cookie("ophir_figures_session", other_app.dumps({"user_id": user_id, "password_mark": mark}))
     assert anonymous.get("/api/bootstrap").status_code == 401
 
     own = ophir_figures.app.session_interface.get_signing_serializer(ophir_figures.app)
-    anonymous.set_cookie("ophir_figures_session", own.dumps({"user_id": user_id}))
+    anonymous.set_cookie("ophir_figures_session", own.dumps({"user_id": user_id, "password_mark": mark}))
     assert anonymous.get("/api/bootstrap").status_code == 200, "the same session signed by this app works"
 
 

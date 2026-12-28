@@ -9,7 +9,7 @@
 | Method | Path | What it does |
 | --- | --- | --- |
 | GET | `/api/collection` | Owned figures as list items plus `spent`, `unpriced`, `value`, `conditions`, `locations`, `added_at`, `purchased_at`. Filters as the catalogue plus `location` and `condition`; sorts as the catalogue plus `added`, `purchased`, `spent`, `collection_value`. Returns `{figures, stats, shown, facets (with location), conditions}`; `stats` over the whole collection, `shown` over the filtered one. `group`/`group_sort` as in the catalogue (catalog.md), with the copies' `value` and `spent` per group. |
-| POST | `/api/collection` | `{figure_id, quantity (1-999, default 1), condition (default boxed), purchase_price, purchased_at, shop, location, notes}`. 201 with the row. |
+| POST | `/api/collection` | `{figure_id, quantity (1-999, default 1), condition (default boxed), purchase_price, purchased_at, shop, location, notes, preorder_id}`. 201 with the row. `preorder_id` (undo) counts only for an arrived preorder of the account for this figure. |
 | PATCH | `/api/collection/<id>` | Any subset; only the owner's rows (404 otherwise). |
 | DELETE | `/api/collection/<id>` | Returns `{deleted: row}`, enough to post it back (undo in the UI). |
 
@@ -39,4 +39,4 @@
 ## Decisions and assumptions
 
 - A collection row groups copies with the same condition and purchase; several rows per figure are normal (two copies bought at different times).
-- The heart on a tile always means the default list; other lists are chosen in the figure dialog.
+- The heart on a tile means the default list, in the view of a wishlist that list. A filled heart of a figure that is only on another list opens the dialog with all lists.

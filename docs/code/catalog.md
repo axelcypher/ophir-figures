@@ -12,7 +12,7 @@
 | GET | `/api/figures/suggestions` | Autocomplete values: catalogue columns by frequency, characters, the account's own shops and storage places, `currencies`. |
 | GET | `/api/figures/<id>` | Detail: all columns, `attributes`, `created_by_name`, `can_delete`, and the account's `entries`, `preorders` (preorders.preorder_rows), `lists`, plus `prices` and `owners`. 404 when unknown. |
 | POST | `/api/figures` | Create. Fields as `clean_figure_fields` reads them; `market_value` adds a first price observation (`source` `import` with `from_import`); `force` skips the duplicate check. 409 `{error, duplicate_id}` for a duplicate. Fetches `image_url` at once; a failure comes back as `image_error`, the link is kept. 201 with the detail. |
-| PATCH | `/api/figures/<id>` | Update any subset; duplicate check against the merged row; a changed `image_url` is fetched again. |
+| PATCH | `/api/figures/<id>` | Update any subset; duplicate check against the merged row; a changed `image_url` is fetched first: when that fails, a picture the figure has stays with its link, and the failure comes back as `image_error`. |
 | DELETE | `/api/figures/<id>` | Only while no account uses it (409) and only by its creator or an admin (403). |
 | GET | `/api/search?q=&limit=` | Quick search: best-scored list items, at least two characters. |
 
@@ -75,7 +75,7 @@ A preset per product line (`line_presets`, migration 0005) holds what the line u
 
 ### fetch.py
 
-- `fetch(url, max_bytes, accept)` -> `(final url, content type, bytes)`; raises `FetchError` with a German message and `blocked` (True for 401/403/429/503: the site refuses automatic requests, the message points to the bookmarklet). Only http(s), only hosts whose every address is global (no loopback, private, link-local, multicast), redirects followed by hand (5) and each checked, 15 s timeout, size limit. User agent `Mozilla/5.0 (compatible; OphirFigures/1.0; +…)`.
+- `fetch(url, max_bytes, accept)` -> `(final url, content type, bytes)`; raises `FetchError` with a German message and `blocked` (True for 401/403/429/503: the site refuses automatic requests, the message points to the bookmarklet). Only http(s), only hosts whose every address is global (no loopback, private, link-local, multicast), the host checked as requests will ask for it, redirects followed by hand (5) and each checked, 15 s timeout, size limit. User agent `Mozilla/5.0 (compatible; OphirFigures/1.0; +…)`.
 
 ## Dependencies
 

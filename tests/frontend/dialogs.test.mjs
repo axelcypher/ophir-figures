@@ -96,7 +96,7 @@ describe('dialogs in the browser', { skip }, () => {
     assert.deepEqual((await copies(REM)).map(copy => copy.purchase_price), [66]);
   });
 
-  test('every wishlist keeps its own target price and note', { todo: 'BUG OF-7: der Dialog schreibt Zielpreis und Notiz der ersten Liste in alle' }, async () => {
+  test('every wishlist keeps its own target price and note', async () => {
     const second = await api('/api/watchlists', 'POST', { name: 'Später' });
     await page.evaluate(`refreshCounts().then(()=>1)`);
     const own = (await page.evaluate(`state.boot.watchlists`)).find(list => list.id !== second.id);
@@ -108,6 +108,13 @@ describe('dialogs in the browser', { skip }, () => {
     await click('#wish-save');
     await gone('#wish-dialog');
     assert.deepEqual(await wishes(), before);
+    // A changed field goes to both lists, the other field stays each list's own.
+    await page.evaluate(`(openWishDialog(${MIKASA}),1)`);
+    await shown('#wish-save');
+    await fill('#wish-dialog [data-field="target_price"]', '80');
+    await click('#wish-save');
+    await gone('#wish-dialog');
+    assert.deepEqual(await wishes(), { [own.id]: [80, 'nur mit Karton'], [second.id]: [80, 'gebraucht'] });
   });
 
   test('a wish that is refused leaves no empty list behind', { todo: 'BUG OF-23: die neue Liste ist angelegt, bevor der Zielpreis geprüft ist' }, async () => {

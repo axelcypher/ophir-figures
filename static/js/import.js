@@ -40,7 +40,7 @@ async function applyBackup(){
     const result=await post('/api/import/json/apply',{data:backupData,strategy});
     closeOverlay('import-modal');
     const parts=[plural(result.collection,'Sammlungseintrag','Sammlungseinträge'),plural(result.preorders,'Vorbestellung','Vorbestellungen'),plural(result.watchlist_entries,'Wunschlisteneintrag','Wunschlisteneinträge'),result.figures_created&&`${result.figures_created} neue Figuren im Katalog`].filter(Boolean);
-    toast(`Wiederhergestellt: ${parts.join(' · ')}`,'Rückgängig',async()=>{await post(`/api/import/${result.operation_id}/undo`,{});toast('Wiederherstellung rückgängig gemacht');await refreshCounts();refreshCurrentView()});
+    toast(`Wiederhergestellt: ${parts.join(' · ')}`,'Rückgängig',async()=>{const {skipped}=await post(`/api/import/${result.operation_id}/undo`,{});toast(`Wiederherstellung rückgängig gemacht${skipped?` · ${plural(skipped,'Eintrag kam','Einträge kamen')} nicht zurück, die Figur gibt es nicht mehr`:''}`);await refreshCounts();refreshCurrentView()});
     await refreshCounts();refreshCurrentView();
   }catch(error){toast(error.message)}
   finally{button.disabled=false;button.textContent=label}

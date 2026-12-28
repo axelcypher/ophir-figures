@@ -287,6 +287,15 @@ def test_the_rest_of_a_replaced_collection_comes_back_when_a_figure_is_gone(clie
     assert "wertvoll" in [row["notes"] for row in query("SELECT notes FROM collection_entries")]
 
 
+def test_replaced_copies_of_a_merged_figure_come_back_to_the_other(client, admin):
+    double = client.post("/api/figures", json={"name": "Doppelt angelegt"}).get_json()["id"]
+    client.post("/api/collection", json={"figure_id": double, "notes": "wertvoll"})
+    answer = apply(client, {"format": "ophir-figures-backup", "figures": [], "collection": []}, "replace")
+    assert admin.post("/api/admin/catalog/merge", json={"source": double, "target": MIKU}).status_code == 200
+    assert "skipped" not in undo(client, answer).get_json()
+    assert query("SELECT figure_id,notes FROM collection_entries") == [{"figure_id": MIKU, "notes": "wertvoll"}]
+
+
 def test_two_replacing_restores_are_taken_back_one_after_the_other(client):
     client.post("/api/collection", json={"figure_id": MIKU, "notes": "ursprünglich"})
     answers = [apply(client, {"format": "ophir-figures-backup", "figures": [{"ref": 1, "name": "figma Rem"}], "collection": [{"figure_ref": 1, "notes": note}]}, "replace")

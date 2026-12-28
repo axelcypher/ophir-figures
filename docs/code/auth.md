@@ -40,7 +40,7 @@
 | GET/POST | `/api/admin/users` | List (with `copies`, open `preorders`, `oauth_linked`, `password_set`, `is_self`) / create (also creates the default wishlist). |
 | PATCH/DELETE | `/api/admin/users/<id>` | Edit fields, role, password, `unlink_oauth` / delete the account with all its data (foreign keys cascade; created figures and entered market values stay, uncredited). |
 | GET | `/api/admin/catalog` | Every figure with `owners`, `preorders`, `wished`; `duplicates` (groups with the same JAN or the same name+manufacturer); `unused` ids. |
-| POST | `/api/admin/catalog/merge` | `{source, target}`: collection rows, preorders and market values move to `target`, wishlist entries too (a list that has both keeps one), `source` is deleted. |
+| POST | `/api/admin/catalog/merge` | `{source, target}`: collection rows, preorders and market values move to `target`, wishlist entries too (a list that has both keeps one), as do the copies a restore replaced and its undo would bring back; `source` is deleted. |
 | DELETE | `/api/admin/catalog/<id>` | Only an unused figure (409). |
 | GET/POST | `/api/admin/oauth` | SSO settings without the secret, with their `source` / save (refused while they come from a config file or `OAUTH_*` variables; a blank secret keeps the stored one). |
 

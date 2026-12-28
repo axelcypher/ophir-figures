@@ -28,6 +28,9 @@ from .web import app, db, login_required
 
 MAX_PAGE_BYTES = 4 * 1024 * 1024
 MAX_SNAPSHOT_FIELDS = 200
+# Elements nested deeper than this are read as if they were side by side, as browsers do it: the tree is
+# read recursively.
+MAX_DEPTH = 400
 VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 
 # Product lines whose name settles the line (and often the category). Longest first wins.
@@ -69,10 +72,11 @@ LABELS = {
 
 
 class Node:
-    __slots__ = ("tag", "attrs", "children", "parent")
+    __slots__ = ("tag", "attrs", "children", "parent", "depth")
 
     def __init__(self, tag, attrs, parent):
         self.tag, self.attrs, self.children, self.parent = tag, attrs, [], parent
+        self.depth = parent.depth + 1 if parent else 0
 
     def elements(self):
         return [child for child in self.children if isinstance(child, Node)]
@@ -111,7 +115,7 @@ class TreeBuilder(HTMLParser):
     def handle_starttag(self, tag, attrs):
         node = Node(tag, {key: value or "" for key, value in attrs}, self.current)
         self.current.children.append(node)
-        if tag not in VOID_TAGS:
+        if tag not in VOID_TAGS and node.depth < MAX_DEPTH:
             self.current = node
 
     def handle_startendtag(self, tag, attrs):
@@ -158,7 +162,7 @@ def snapshot_from_html(html, url):
             raw = "".join(child for child in node.children if isinstance(child, str)).strip()
             try:
                 jsonld.append(json.loads(raw))
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
                 pass
     for node in root.walk():
         if "data-field" in node.classes():
@@ -218,15 +222,23 @@ def ld_image(value):
     return str(value or "").strip()
 
 
+def price_specification(offer):
+    """The offer's priceSpecification; of a list (as WooCommerce writes it) the first one with a price."""
+    value = offer.get("priceSpecification")
+    found = [item for item in (value if isinstance(value, list) else [value]) if isinstance(item, dict)]
+    return next((item for item in found if parse_number(item.get("price")) is not None), found[0] if found else {})
+
+
 def offer_of(product):
     offers = product.get("offers")
     for offer in walk_jsonld(offers) if offers else []:
+        specification = price_specification(offer)
         price = offer.get("price") or offer.get("lowPrice")
-        if price is None and isinstance(offer.get("priceSpecification"), dict):
-            price = offer["priceSpecification"].get("price")
+        if price is None:
+            price = specification.get("price")
         amount = parse_number(price)
         if amount is not None:
-            currency = str(offer.get("priceCurrency") or (offer.get("priceSpecification") or {}).get("priceCurrency") or "").upper()
+            currency = str(offer.get("priceCurrency") or specification.get("priceCurrency") or "").upper()
             return {"price": amount, "currency": currency}
     return None
 
@@ -280,8 +292,9 @@ def labelled(fields, key):
 
 def strip_roles(value, prefer=None):
     """'Good Smile Company (As Manufacturer), Max Factory (As Distributor)' -> the company in the
-    preferred role, or the first one; role notes in brackets removed."""
-    parts = [part.strip() for part in re.split(r"\s*[,、/]\s*(?![^()]*\))", value) if part.strip()]
+    preferred role, or the first one; role notes in brackets removed. A slash separates only between
+    spaces: "Fate/Grand Order" is one name."""
+    parts = [part.strip() for part in re.split(r"(?:\s*[,、]\s*|\s+/\s+)(?![^()]*\))", value) if part.strip()]
     if prefer:
         preferred = [part for part in parts if prefer.lower() in part.lower()]
         parts = preferred or parts
@@ -446,6 +459,19 @@ def sanitize_snapshot(raw):
     }
 
 
+def decode_page(body, content_type):
+    """The page as text, in the encoding the server names, else the page itself, else UTF-8."""
+    charsets = (re.search(r'charset=["\']?([\w-]+)', content_type), re.search(rb'charset=["\']?([\w-]+)', body[:4096]))
+    for charset in charsets:
+        if charset:
+            name = charset.group(1)
+            try:
+                return body.decode(name if isinstance(name, str) else name.decode(), errors="replace")
+            except (LookupError, UnicodeError):
+                pass
+    return body.decode("utf-8", errors="replace")
+
+
 @app.post("/api/figures/link-import")
 @login_required
 def link_import():
@@ -464,12 +490,7 @@ def link_import():
             return jsonify({"error": str(error), "blocked": error.blocked}), 422
         if content_type and "html" not in content_type and "xml" not in content_type:
             return jsonify({"error": "Der Link führt nicht zu einer Webseite."}), 422
-        charset = re.search(rb'charset=["\']?([\w-]+)', body[:4096])
-        try:
-            html = body.decode(charset.group(1).decode() if charset else "utf-8", errors="replace")
-        except LookupError:
-            html = body.decode("utf-8", errors="replace")
-        snapshot = snapshot_from_html(html, final_url)
+        snapshot = snapshot_from_html(decode_page(body, content_type), final_url)
     result = extract(snapshot)
     # The line's preset fills what the page did not say, and what was only guessed.
     result["preset"] = fill_from_preset(db(), result["fields"], result.pop("guessed"))

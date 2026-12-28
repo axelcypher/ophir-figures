@@ -4,6 +4,8 @@ same condition and purchase (price, date, shop), where they are kept and notes.
 A copy is worth the figure's current market value, or else what was paid for it (prices.py).
 """
 
+import json
+
 from flask import jsonify, request
 
 from .config import now_iso
@@ -53,7 +55,7 @@ def owned_figures(uid):
         f"""SELECT c.figure_id, SUM(c.quantity*COALESCE(c.purchase_price,0)) spent,
               SUM(CASE WHEN c.purchase_price IS NULL AND {market_value_sql('c.figure_id')} IS NULL THEN c.quantity ELSE 0 END) unpriced,
               SUM({collection_value_sql()}) value, GROUP_CONCAT(DISTINCT c.condition) conditions,
-              GROUP_CONCAT(DISTINCT NULLIF(c.location,'')) locations, MAX(c.created_at) added_at,
+              JSON_GROUP_ARRAY(DISTINCT c.location) locations, MAX(c.created_at) added_at,
               MAX(NULLIF(c.purchased_at,'')) purchased_at
             FROM collection_entries c WHERE c.user_id=? GROUP BY c.figure_id""", (uid,)):
         item = items.get(row["figure_id"])
@@ -61,7 +63,7 @@ def owned_figures(uid):
             item.update({
                 "spent": round(row["spent"] or 0, 2), "unpriced": row["unpriced"], "value": round(row["value"] or 0, 2),
                 "conditions": (row["conditions"] or "").split(",") if row["conditions"] else [],
-                "locations": (row["locations"] or "").split(",") if row["locations"] else [],
+                "locations": [place for place in json.loads(row["locations"]) if place],
                 "added_at": row["added_at"], "purchased_at": row["purchased_at"] or "",
             })
     return list(items.values())
@@ -113,6 +115,17 @@ def get_collection():
     return jsonify({**answer, **(grouped(args, items, "value") or {"figures": items})})
 
 
+def booked_by(payload, figure_id, uid):
+    """The arrived preorder a copy that is put back came from (`preorder_id`), if it is still the
+    account's own and for this figure; else None."""
+    try:
+        preorder_id = int(payload.get("preorder_id"))
+    except (TypeError, ValueError):
+        return None
+    row = db().execute("SELECT id FROM preorders WHERE id=? AND user_id=? AND figure_id=? AND status='delivered'", (preorder_id, uid, figure_id)).fetchone()
+    return row["id"] if row else None
+
+
 def entry_row(entry_id, uid):
     row = db().execute("SELECT * FROM collection_entries WHERE id=? AND user_id=?", (entry_id, uid)).fetchone()
     return dict(row) if row else None
@@ -132,6 +145,7 @@ def add_collection_entry():
     fields, error = clean_entry_fields(payload)
     if error:
         return jsonify({"error": error}), 400
+    fields["preorder_id"] = booked_by(payload, figure_id, uid)
     stamp = now_iso()
     columns = ["user_id", "figure_id", "created_at", "updated_at", *fields]
     cursor = db().execute(f"INSERT INTO collection_entries({','.join(columns)}) VALUES({','.join('?' for _ in columns)})",

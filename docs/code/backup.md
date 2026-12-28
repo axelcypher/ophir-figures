@@ -7,7 +7,7 @@
 | Method | Path | What it does |
 | --- | --- | --- |
 | GET | `/api/export.json` | Download `ophir-figures-backup-<date>.json`. |
-| GET | `/api/export.csv` | The collection, one row per collection row, `;`-separated, UTF-8 with BOM, decimal comma. |
+| GET | `/api/export.csv` | The collection, one row per collection row, `;`-separated, UTF-8 with BOM, decimal comma. A text that starts like a formula (`=`, `+`, `-`, `@`) gets an apostrophe in front. |
 | GET | `/api/export/preorders.csv` | The preorders, same format. |
 | POST | `/api/import/json/preview` | `{data}` -> counts: `figures`, `figures_new`, `collection`, `preorders`, `watchlists`, `watchlist_entries`, `exported_at`, `user`. 400 for anything that is not a backup. |
 | POST | `/api/import/json/apply` | `{data, strategy: add|replace}` -> `operation_id` and counts. All or nothing: an invalid item rolls everything back (400). |
@@ -18,10 +18,11 @@ Backup format (`format: "ophir-figures-backup"`, `version: 1`): `figures` (catal
 Restore:
 
 - Each figure is matched by the rules of `figures.find_duplicate` (`match_figures`): among several candidates the one with the same name, manufacturer, edition and JAN, then the most equal fields; no catalogue figure is used for two figures of the backup. Missing ones are created (credited to the restoring account).
-- Preorders already present (same figure, shop, order date and order number) are skipped; new ones get their events back. Booked collection rows keep their link through `preorder_index`.
+- A source or picture link without a host is left out.
+- Preorders already present (same figure, shop, order date and order number) are skipped, each standing for one of the backup only (`match_preorders`); new ones get their events back. Booked collection rows keep their link through `preorder_index`.
 - `replace` deletes the collection first and remembers the rows; `add` appends.
 - Wishlists are merged: the default list into the default list, others by name (created when missing).
-- `import_operations.changes` records created figures, rows, preorders, lists, list entries and replaced rows. Undo deletes what was added, puts replaced rows back (dropping a `preorder_id` whose preorder is gone; a row whose figure is gone is left out and counted in the answer, `skipped`) and deletes created figures nothing uses any more.
+- `import_operations.changes` records created figures, rows, preorders, lists, list entries and replaced rows. Undo deletes what was added, puts replaced rows back under their old ids where free (dropping a `preorder_id` whose preorder is gone; a row whose figure is gone is left out and counted in the answer, `skipped`) and deletes created figures nothing uses any more.
 
 ## Dependencies
 

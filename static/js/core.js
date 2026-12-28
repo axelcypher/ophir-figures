@@ -44,7 +44,10 @@ function partialDate(value){
   if(month)return `${MONTH_NAMES[Number(month)-1]||month} ${year}`;
   return year;
 }
-const thisMonth=()=>new Date().toISOString().slice(0,7);
+// The month on the clock on the wall, not in UTC.
+const thisMonth=()=>{const now=new Date();return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`};
+// Compared only as precisely as the release is known: "2026" is not over before 2027.
+const isOverdue=release=>Boolean(release)&&release.slice(0,7)<thisMonth().slice(0,release.length);
 const plural=(count,one,many)=>`${count} ${count===1?one:many}`;
 const conditionLabel=key=>state.boot?.conditions?.[key]||key;
 const statusLabel=key=>state.boot?.statuses?.[key]||key;
@@ -244,6 +247,12 @@ function fieldValues(root){
   const values={};
   $$('[data-field]',root).forEach(field=>{values[field.dataset.field]=field.type==='checkbox'?field.checked:field.value});
   return values;
+}
+// Runs a save with its button locked, so that a double click saves once.
+async function saveOnce(button,save){
+  if(button.disabled)return;
+  button.disabled=true;
+  try{await save()}finally{button.disabled=false}
 }
 const datalist=(id,values=[])=>`<datalist id="${id}">${values.map(value=>`<option value="${escapeHtml(value)}"></option>`).join('')}</datalist>`;
 async function loadSuggestions(force=false){

@@ -124,7 +124,6 @@ def test_a_silent_provider_is_not_waited_for_forever(anonymous, provider, limits
     assert limits["/.well-known/openid-configuration"] and limits["/userinfo"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-29: der Abruf der Tokens beim Anbieter hat kein Zeitlimit")
 def test_a_provider_silent_at_the_tokens_is_not_waited_for_forever(anonymous, provider, limits):
     back(anonymous, start(anonymous)["state"])
     assert limits["/token"]
@@ -161,7 +160,6 @@ def test_an_account_without_a_password_has_no_way_in_with_one(anonymous, passwor
     assert anonymous.post("/login", data={"username": "demo", "password": password}).status_code == 401
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason='BUG OF-30: „kim“ gilt neben „Kim“ als frei, danach lässt sich keins der beiden Konten mehr bearbeiten')
 def test_an_account_from_the_provider_can_be_managed_next_to_a_similar_name(admin, anonymous, provider):
     admin.post("/api/admin/users", json={"username": "Kim", "password": "a-long-password"})
     back(anonymous, start(anonymous)["state"])

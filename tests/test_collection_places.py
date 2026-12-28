@@ -41,7 +41,6 @@ def test_places_with_umlauts_and_signs(add, places):
         assert places(place) == [figure_id], place
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-31: Orte werden mit Komma zusammengefügt und wieder daran getrennt, „Vitrine 2, Fach 3“ wird zu zwei Orten")
 def test_a_place_with_a_comma_is_one_place(add, places):
     add(MIKU, location="Vitrine 2, Fach 3")
     assert places() == [["Vitrine 2, Fach 3", 1]] and places("Vitrine 2, Fach 3") == [MIKU]
@@ -74,3 +73,12 @@ def test_taking_out_one_copy_leaves_the_others(client, add):
     client.delete(f"/api/collection/{first['id']}")
     assert [row["id"] for row in query("SELECT id FROM collection_entries")] == [second["id"]]
     assert client.get(f"/api/figures/{MIKU}").get_json()["owned"] == 1
+
+
+def test_a_copy_only_returns_to_its_own_arrived_preorder(client, add):
+    arrived = client.post("/api/preorders", json={"figure_id": MIKU, "status": "delivered"}).get_json()["id"]
+    open_order = client.post("/api/preorders", json={"figure_id": MIKU}).get_json()["id"]
+    foreign = login(ADMIN).post("/api/preorders", json={"figure_id": MIKU, "status": "delivered"}).get_json()["id"]
+    assert add(MIKU, preorder_id=arrived)["preorder_id"] == arrived
+    assert [add(MIKU, preorder_id=number)["preorder_id"] for number in (open_order, foreign, 999, "x", None)] == [None] * 5
+    assert add(REM, preorder_id=arrived)["preorder_id"] is None, "another figure"

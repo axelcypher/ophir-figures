@@ -26,15 +26,21 @@ def collection_value_sql(entry="c", figure_column="c.figure_id"):
     return f"({entry}.quantity * COALESCE({market_value_sql(figure_column)}, {entry}.purchase_price, 0))"
 
 
-def parse_amount(value, field="Betrag", allow_none=True):
+def parse_amount(value, field="Betrag", allow_none=True, other_currencies=False):
     """A money amount from a form, typed as Germans and others do: 189,90 / 189.90 / 1.299,00 /
-    1,299.00 / 19.800 (thousands, as yen prices are written). (value, error)."""
+    1,299.00 / 19.800 (thousands, as yen prices are written). Amounts are in euros, so one marked with
+    another currency is refused, unless `other_currencies` (a retail price, which has its currency next
+    to it). (value, error)."""
     if value in (None, ""):
         return (None, None) if allow_none else (None, f"{field} fehlt.")
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         text = repr(float(value))
     else:
-        text = re.sub(r"[\s€¥$£]|EUR|JPY|USD", "", str(value), flags=re.I)
+        text = re.sub(r"[\s€]|EUR", "", str(value), flags=re.I)
+        plain = re.sub(r"[¥$£]|JPY|USD", "", text, flags=re.I)
+        if plain != text and not other_currencies:
+            return None, f"{field} bitte in Euro angeben."
+        text = plain
         if re.fullmatch(r"-?\d{1,3}([.,]\d{3})+", text):                  # 19.800 / 1,299: groups of thousands
             text = re.sub(r"[.,]", "", text)
         elif "," in text and "." in text:                                   # the last mark is the decimal one

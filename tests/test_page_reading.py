@@ -42,7 +42,6 @@ def test_broken_characters_do_not_stop_the_import(read):
     assert read(b"<title>Miku \xff\xfe 1/7</title>")["fields"]["scale"] == "1/7"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-26: der Zeichensatz aus dem HTTP-Kopf geht in fetch() verloren, japanische Namen werden unlesbar")
 def test_a_page_is_read_in_the_encoding_the_server_names(client, monkeypatch):
     monkeypatch.setattr(ophir_figures.fetch, "public_address", lambda host: True)
     with local_web() as web:
@@ -70,12 +69,10 @@ def test_what_a_shop_asks_for_it(read, offers, price, currency):
 PRICE_LIST = [{"@type": "UnitPriceSpecification", "price": "189.95", "priceCurrency": "EUR", "valueAddedTaxIncluded": True}]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-27: steht der Preis in einer Liste (priceSpecification, so gibt ihn WooCommerce aus), wird er nicht gelesen")
 def test_a_price_in_a_list_of_price_specifications(read):
     assert read(product(offers=[{"@type": "Offer", "priceSpecification": PRICE_LIST}]))["offer"] == {"price": 189.95, "currency": "EUR"}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-27: steht neben dieser Liste ein Preis ohne Währung, endet der Import mit Fehler 500")
 def test_a_price_next_to_a_list_of_price_specifications(read):
     assert read(product(offers={"price": "189.95", "priceSpecification": PRICE_LIST}))["offer"]["price"] == 189.95
 
@@ -154,7 +151,6 @@ def test_the_maker_among_the_companies(read, value, companies):
     assert read(f"<title>Miku</title><dl><dt>Companies</dt><dd>{value}</dd></dl>")["fields"]["manufacturer"] == companies
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason='BUG OF-28: „Fate/Grand Order“ wird am Schrägstrich in zwei Namen zerlegt')
 def test_a_franchise_with_a_slash_in_its_name(read):
     assert read("<title>Saber</title><dl><dt>Origin</dt><dd>Fate/Grand Order</dd></dl>")["fields"]["series"] == "Fate/Grand Order"
 

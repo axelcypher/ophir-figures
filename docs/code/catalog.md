@@ -61,7 +61,7 @@ A preset per product line (`line_presets`, migration 0005) holds what the line u
 | POST | `/api/figures/<id>/image` | login | Multipart `file`, or JSON `{url}` to download. 400 for anything Pillow cannot read as JPEG/PNG/WebP/GIF/AVIF or above 15 MB. |
 | DELETE | `/api/figures/<id>/image` | login | Clears `image_key` and `image_url`; the file stays (it may be shared). |
 
-- `store_image(bytes)` -> key `<sha256>.<ext>`, the bytes kept as they came; `FORMATS` maps Pillow's format (`JPEG`, `PNG`, `WEBP`, `GIF`, `AVIF`) to extension and content type. AVIF needs a Pillow built with libavif: the PyPI wheels of the pinned Pillow (Windows and the manylinux ones the image installs) bundle it. `download_image(url)` (also the picture an `image_url` on create/update or from the link import names); `ensure_image(connection, figure)` fetches a pending `image_url` on first view, a failed URL not again for 600 s (per process); `serve_figure_image(id, size)` (also used by the public profile). A request with `?v=<first 12 of the key>` is cached for a year.
+- `store_image(bytes)` -> key `<sha256>.<ext>`, the bytes kept as they came, at most 15 MB and 60 megapixels; `FORMATS` maps Pillow's format (`JPEG`, `PNG`, `WEBP`, `GIF`, `AVIF`) to extension and content type. AVIF needs a Pillow built with libavif: the PyPI wheels of the pinned Pillow (Windows and the manylinux ones the image installs) bundle it. `download_image(url)` (also the picture an `image_url` on create/update or from the link import names); `ensure_image(connection, figure)` fetches a pending `image_url` on first view, a failed URL not again for 600 s (per process); `serve_figure_image(id, size)` (also used by the public profile). A request with `?v=<first 12 of the key>` is cached for a year.
 
 ### prices.py
 
@@ -71,11 +71,11 @@ A preset per product line (`line_presets`, migration 0005) holds what the line u
 | POST | `/api/figures/<id>/prices` | `{amount, note}`; amount required. |
 | DELETE | `/api/figures/<id>/prices/<price_id>` | Removes one value of that figure. |
 
-- `market_value_sql(column)`, `collection_value_sql()` (copies x market value, else x purchase price, else 0), `parse_amount(value, field)` (`189,90`, `1.299,00`, `1,299.00`, `19.800` = 19800; 0 to 1,000,000; returns `(value, error)`), `record_price`, `price_history`.
+- `market_value_sql(column)`, `collection_value_sql()` (copies x market value, else x purchase price, else 0), `parse_amount(value, field)` (`189,90`, `1.299,00`, `1,299.00`, `19.800` = 19800; 0 to 1,000,000; in euros, an amount marked ¥, $ or £ is refused unless `other_currencies`; returns `(value, error)`), `record_price`, `price_history`.
 
 ### fetch.py
 
-- `fetch(url, max_bytes, accept)` -> `(final url, content type, bytes)`; raises `FetchError` with a German message and `blocked` (True for 401/403/429/503: the site refuses automatic requests, the message points to the bookmarklet). Only http(s), only hosts whose every address is global (no loopback, private, link-local, multicast), the host checked as requests will ask for it, redirects followed by hand (5) and each checked, 15 s timeout, size limit. User agent `Mozilla/5.0 (compatible; OphirFigures/1.0; +…)`.
+- `fetch(url, max_bytes, accept)` -> `(final url, content type with its charset, bytes)`; raises `FetchError` with a German message and `blocked` (True for 401/403/429/503: the site refuses automatic requests, the message points to the bookmarklet). Only http(s), only hosts whose every address is global (no loopback, private, link-local, multicast), the host checked as requests will ask for it, redirects followed by hand (5) and each checked, 15 s timeout, size limit. User agent `Mozilla/5.0 (compatible; OphirFigures/1.0; +…)`.
 
 ## Dependencies
 

@@ -8,6 +8,7 @@ in a collection, preorder or wishlist, and only by whoever created it or an admi
 import json
 import re
 from datetime import date
+from urllib.parse import urlparse
 
 from flask import jsonify, request
 
@@ -75,6 +76,14 @@ def split_list(value):
     return list(dict.fromkeys(part.strip() for part in parts if str(part).strip()))
 
 
+def link_host(url):
+    """The host a link names; "" for one that names none or cannot be read ("https://")."""
+    try:
+        return urlparse(str(url or "").strip()).hostname or ""
+    except ValueError:
+        return ""
+
+
 def clean_figure_fields(payload, partial=False):
     """The catalogue fields of a request body, checked and normalized. (fields, error)."""
     fields = {}
@@ -103,7 +112,7 @@ def clean_figure_fields(payload, partial=False):
         else:
             return None, "Die Höhe bitte in Millimetern (1 bis 5000)."
     if "msrp" in payload:
-        fields["msrp"], error = parse_amount(payload["msrp"], "Originalpreis")
+        fields["msrp"], error = parse_amount(payload["msrp"], "Originalpreis", other_currencies=True)
         if error:
             return None, error
     if "msrp_currency" in payload:
@@ -121,6 +130,8 @@ def clean_figure_fields(payload, partial=False):
             url = str(payload[key] or "").strip()
             if url and not re.match(r"https?://", url, re.I):
                 return None, "Links müssen mit http:// oder https:// beginnen."
+            if url and not link_host(url):
+                return None, "Der Link ist unvollständig."
             fields[key] = url[:2000]
     if "attributes" in payload:
         attributes = payload["attributes"] if isinstance(payload["attributes"], dict) else {}
@@ -402,18 +413,6 @@ def get_figure(figure_id):
     return jsonify(figure)
 
 
-def try_image(connection, figure_id, url):
-    """Fetches the picture of a newly given image link; a failure is reported, not fatal."""
-    if not url:
-        return None
-    try:
-        key = download_image(url)
-    except ImageError as error:
-        return str(error)
-    connection.execute("UPDATE figures SET image_key=? WHERE id=?", (key, figure_id))
-    return None
-
-
 @app.post("/api/figures")
 @login_required
 def create_figure():
@@ -430,13 +429,19 @@ def create_figure():
     market_value, error = parse_amount(payload.get("market_value"), "Marktwert")
     if error:
         return jsonify({"error": error}), 400
+    # Before the first write: nobody else could save anything while the picture loads.
+    image_error = None
+    if fields.get("image_url"):
+        try:
+            fields["image_key"] = download_image(fields["image_url"])
+        except ImageError as error:   # reported, not fatal
+            image_error = str(error)
     stamp, uid = now_iso(), user_id()
     columns = ["created_by", "created_at", "updated_at", *fields]
     cursor = connection.execute(
         f"INSERT INTO figures({','.join(columns)}) VALUES({','.join('?' for _ in columns)})", (uid, stamp, stamp, *fields.values()),
     )
     figure_id = cursor.lastrowid
-    image_error = try_image(connection, figure_id, fields.get("image_url"))
     if market_value is not None:
         record_price(connection, figure_id, market_value, "import" if payload.get("from_import") else "manual", "", uid, stamp)
     connection.commit()

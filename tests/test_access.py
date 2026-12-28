@@ -3,7 +3,7 @@ reaches another account's rows. The addresses come from the app itself, so a new
 without a test of its own."""
 import pytest
 
-from conftest import MIKU, REM, ophir_figures, query
+from conftest import ADMIN, MIKU, REM, login, ophir_figures, query
 
 OPEN_TO_ALL = {"/api/public/<slug>"}
 PRIVATE_TABLES = ("collection_entries", "preorders", "preorder_events", "watchlists", "watchlist_entries", "import_operations", "user_settings", "users")
@@ -94,7 +94,7 @@ def test_an_sso_account_sets_a_password_before_it_lets_go_of_the_sso(anonymous):
     query("UPDATE users SET password_hash='', oauth_provider='generic', oauth_subject='idp-1' WHERE id=1")
     client = anonymous
     with client.session_transaction() as session:
-        session["user_id"] = 1   # signed in through the provider
+        session["user_id"], session["password_mark"] = 1, ophir_figures.web.password_mark("")   # signed in through the provider
     assert client.post("/api/account/oauth/unlink", json={}).status_code == 400
     assert query("SELECT oauth_subject FROM users WHERE id=1") == [{"oauth_subject": "idp-1"}]
     assert client.post("/api/account/password", json={"new_password": "neues-passwort"}).status_code == 200
@@ -111,3 +111,31 @@ def test_an_account_takes_no_name_or_address_of_another(client, change, status):
     before = query("SELECT * FROM users ORDER BY id")
     assert client.patch("/api/account", json=change).status_code == status
     assert query("SELECT * FROM users ORDER BY id") == before
+
+
+# ---- a new password ------------------------------------------------------------------------------
+
+def signed_in(browser):
+    return browser.get("/api/bootstrap").status_code == 200
+
+
+def test_a_new_password_signs_out_every_other_browser(client):
+    other, somebody_else = login(), login(ADMIN)
+    assert client.post("/api/account/password", json={"new_password": "neues-passwort", "current_password": "figuren-1234"}).status_code == 200
+    assert (signed_in(client), signed_in(other), signed_in(somebody_else)) == (True, False, True)
+
+
+def test_a_session_from_before_the_new_password_links_no_identity(client):
+    """The way to the provider works without the usual guard; there, too, the session is over."""
+    other = login()
+    client.post("/api/account/password", json={"new_password": "neues-passwort", "current_password": "figuren-1234"})
+    other.get("/oauth/login")
+    with other.session_transaction() as session:
+        assert "user_id" not in session
+
+
+def test_a_password_set_by_an_admin_signs_the_account_out(client, admin):
+    second = login(ADMIN)
+    assert admin.patch("/api/admin/users/1", json={"password": "neues-passwort"}).status_code == 200
+    assert admin.patch("/api/admin/users/2", json={"password": "neues-passwort"}).status_code == 200
+    assert (signed_in(client), signed_in(admin), signed_in(second)) == (False, True, False)

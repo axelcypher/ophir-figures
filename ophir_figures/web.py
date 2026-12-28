@@ -2,6 +2,7 @@
 
 import gzip
 import hashlib
+import hmac
 import os
 import sqlite3
 from functools import wraps
@@ -16,7 +17,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from secret_files import secret
 
-from . import migrations, search
+from . import config, migrations, search
 from .config import DB_PATH, ROOT
 
 
@@ -251,6 +252,28 @@ def integrity_error(error):
     if request.path.startswith("/api/"):
         return jsonify({"error": "Der Eintrag verweist auf Daten, die es nicht (mehr) gibt."}), 400
     raise error
+
+
+def password_mark(password_hash):
+    """What a session notes of the password it was opened under: tells whether it is still the same,
+    not what it is."""
+    return hmac.new(app.config["SECRET_KEY"].encode(), password_hash.encode(), hashlib.sha256).hexdigest()
+
+
+def open_session(uid, password_hash):
+    """Signs this browser in to an account, for as long as the account keeps its password."""
+    session["user_id"], session["password_mark"] = uid, password_mark(password_hash)
+
+
+@app.before_request
+def end_session_after_password_change():
+    """A new password signs out every other browser. Only where this app alone signs people in: with
+    the shared sign-in the session follows the master's cookie (shared_auth.py)."""
+    if config.AUTH_MODE != "standalone" or not session.get("user_id") or request.endpoint == "static":
+        return
+    row = db().execute("SELECT password_hash FROM users WHERE id=?", (session["user_id"],)).fetchone()
+    if not row or not hmac.compare_digest(session.get("password_mark") or "", password_mark(row["password_hash"])):
+        session.clear()
 
 
 def login_required(view):

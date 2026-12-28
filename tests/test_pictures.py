@@ -248,6 +248,19 @@ def shared_photo(client, anonymous):
     return lambda size: anonymous.get(f"/u/sammlung/images/{MIKU}?size={size}")
 
 
+def test_a_shared_photo_does_not_say_where_it_was_taken(shared_photo):
+    answer = shared_photo("full")
+    assert answer.status_code == 200
+    assert places_and_camera(answer.data) == ({}, None)
+
+
+def test_a_shared_photo_is_large_and_the_stored_original_stays_as_it_was(shared_photo, client):
+    assert Image.open(io.BytesIO(shared_photo("full").data)).size == (300, 200), "a small photo is not blown up"
+    assert full(client).data == photo(), "signed in, the original is still there"
+    upload(client, photo(size=(3200, 2400)), name="foto.jpg")
+    assert Image.open(io.BytesIO(shared_photo("full").data)).size == (1600, 1200)
+
+
 def test_a_thumbnail_does_not_say_where_the_photo_was_taken(shared_photo, client):
     assert places_and_camera(photo())[1] == "Testkamera" and places_and_camera(photo())[0]
     assert places_and_camera(shared_photo("thumb").data) == ({}, None)

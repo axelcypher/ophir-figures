@@ -24,6 +24,7 @@ from .web import app, db, login_required
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_PIXELS = 60_000_000
 THUMB_WIDTH = 480
+PUBLIC_WIDTH = 1600   # what a public profile shows instead of the original
 MISS_RETRY_SECONDS = 600
 FORMATS = {"JPEG": ("jpg", "image/jpeg"), "PNG": ("png", "image/png"), "WEBP": ("webp", "image/webp"), "GIF": ("gif", "image/gif"),
            "AVIF": ("avif", "image/avif")}
@@ -94,15 +95,17 @@ def ensure_image(connection, figure):
     return key
 
 
-def thumbnail_path(key):
-    target = THUMB_DIR / f"{key.rsplit('.', 1)[0]}-{THUMB_WIDTH}.webp"
+def thumbnail_path(key, width=THUMB_WIDTH):
+    """The picture as WebP, at most `width` wide and without what a camera noted in the file (place,
+    device); made on first use."""
+    target = THUMB_DIR / f"{key.rsplit('.', 1)[0]}-{width}.webp"
     if target.exists():
         return target
     THUMB_DIR.mkdir(parents=True, exist_ok=True)
     Image.MAX_IMAGE_PIXELS = MAX_PIXELS
     with Image.open(IMAGE_DIR / key) as image:
         image = ImageOps.exif_transpose(image)
-        image.thumbnail((THUMB_WIDTH, THUMB_WIDTH * 2))
+        image.thumbnail((width, width * 2))
         if image.mode not in ("RGB", "RGBA"):
             image = image.convert("RGBA" if "transparency" in image.info or image.mode in ("LA", "P") else "RGB")
         buffer = io.BytesIO()
@@ -120,6 +123,7 @@ def placeholder():
 
 
 def serve_figure_image(figure_id, size):
+    """`size`: "thumb", "public" (large, for a public profile) or "full" (the original file)."""
     figure = db().execute("SELECT id,image_key,image_url FROM figures WHERE id=?", (figure_id,)).fetchone()
     if not figure:
         return Response(status=404)
@@ -127,10 +131,10 @@ def serve_figure_image(figure_id, size):
     if not key:
         return placeholder()
     try:
-        path = thumbnail_path(key) if size == "thumb" else IMAGE_DIR / key
+        path = IMAGE_DIR / key if size == "full" else thumbnail_path(key, PUBLIC_WIDTH if size == "public" else THUMB_WIDTH)
     except (OSError, Image.DecompressionBombError):
         return placeholder()
-    mimetype = "image/webp" if size == "thumb" else MIME_OF_EXTENSION.get(key.rsplit(".", 1)[-1], "application/octet-stream")
+    mimetype = "image/webp" if size != "full" else MIME_OF_EXTENSION.get(key.rsplit(".", 1)[-1], "application/octet-stream")
     response = send_file(path, mimetype=mimetype, conditional=True, etag=True, max_age=0)
     # The URL carries the key (?v=), so a changed picture is a new URL: kept for a year.
     if request.args.get("v") == key[:12]:

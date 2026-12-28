@@ -246,14 +246,14 @@ def test_copies_of_lookalikes_stay_with_their_own_figure(client):
     assert {row["notes"]: row["figure_id"] for row in query("SELECT * FROM collection_entries")} == {"Standard": MIKU, "Bonus": bonus}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-12: ist eine Figur der ersetzten Sammlung inzwischen gelöscht oder zusammengeführt, scheitert das Rückgängigmachen als Ganzes")
 def test_the_rest_of_a_replaced_collection_comes_back_when_a_figure_is_gone(client):
     gone = client.post("/api/figures", json={"name": "Versehentlich angelegt"}).get_json()["id"]
     client.post("/api/collection", json={"figure_id": gone})
     client.post("/api/collection", json={"figure_id": MIKU, "notes": "wertvoll"})
     answer = apply(client, {"format": "ophir-figures-backup", "figures": [], "collection": []}, "replace")
     client.delete(f"/api/figures/{gone}")
-    assert undo(client, answer).status_code == 200
+    taken_back = undo(client, answer)
+    assert taken_back.status_code == 200 and taken_back.get_json()["skipped"] == 1
     assert "wertvoll" in [row["notes"] for row in query("SELECT notes FROM collection_entries")]
 
 

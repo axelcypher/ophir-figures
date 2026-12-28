@@ -21,7 +21,7 @@ Restore:
 - Preorders already present (same figure, shop, order date and order number) are skipped; new ones get their events back. Booked collection rows keep their link through `preorder_index`.
 - `replace` deletes the collection first and remembers the rows; `add` appends.
 - Wishlists are merged: the default list into the default list, others by name (created when missing).
-- `import_operations.changes` records created figures, rows, preorders, lists, list entries and replaced rows. Undo deletes what was added, puts replaced rows back (dropping a `preorder_id` whose preorder is gone) and deletes created figures nothing uses any more.
+- `import_operations.changes` records created figures, rows, preorders, lists, list entries and replaced rows. Undo deletes what was added, puts replaced rows back (dropping a `preorder_id` whose preorder is gone; a row whose figure is gone is left out and counted in the answer, `skipped`) and deletes created figures nothing uses any more.
 
 ## Dependencies
 

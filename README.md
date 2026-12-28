@@ -61,6 +61,7 @@ The first start creates the database in the `ophir_figures_data` volume. There i
 | --- | --- | --- | --- | --- |
 | `SECRET_KEY` | env | Signs the session cookies; gunicorn (the container) does not start without it | none; only `python app.py` (the local debug server), the demo server and the tests fall back to a public development key | yes |
 | `DATABASE_PATH` | env | SQLite file; pictures and thumbnails live in `figure-images/` and `figure-thumbnails/` next to it | `ophir-figures.db` in the repo root; `/data/ophir-figures.db` in the image | no |
+| `TZ` | env | Time zone that decides which day is "today" (order and arrival dates, overdue preorders) | the system's; `Europe/Berlin` in the image | no |
 | `TRUST_PROXY_HEADERS` | env | `true`, `1` or `yes`: honour `X-Forwarded-For` / `X-Forwarded-Proto` / `X-Forwarded-Host` / `X-Forwarded-Prefix` (client address for the login throttle, `https://` redirect URIs, the path the app is served under) | off | behind a TLS-terminating proxy |
 | `OAUTH_CONFIG_PATH` | env | SSO config file that replaces the Admin UI settings | `/config/oauth.json` | no |
 | `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `OAUTH_DISCOVERY_URL` | env | SSO settings that replace the Admin UI settings (a mounted config file still wins); `OAUTH_CLIENT_ID` switches SSO on. Every other field of [oauth.json.example](oauth.json.example) works the same way, e.g. `OAUTH_PROVIDER_NAME`, `OAUTH_ACCOUNT_MATCHING` | none (Admin UI settings) | no |

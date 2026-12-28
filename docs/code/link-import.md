@@ -24,6 +24,10 @@ Answer: `{fields, offer, warnings, unmapped, duplicate, preset}` - `fields` in t
 - The retail price is the labelled price, else the JSON-LD offer, else `product:price:amount`.
 - `extract` also names the fields it only inferred (`guessed`: the manufacturer taken from the brand, the category from a known line or from the scale). The route then fills from the line's preset whatever the page left empty and what was only guessed, before the duplicate check; what the page said keeps its value.
 
+### Reading the page
+
+Its encoding is the charset of the Content-Type header, else the one the page names, else UTF-8 (`decode_page`). Elements nested deeper than `MAX_DEPTH` are read side by side.
+
 ## Dependencies
 
 - `fetch.fetch`, `figures.find_duplicate`, `figures.normalize_date`, `figures.split_list`

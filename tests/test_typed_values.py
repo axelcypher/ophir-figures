@@ -71,7 +71,6 @@ def test_a_wrong_amount_leaves_nothing_behind(euro_field):
     assert euro_field.stored() == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-19: ¥ und $ werden still gestrichen, Yen und Dollar stehen danach als ebenso viele Euro da")
 def test_an_amount_in_another_currency_is_not_taken_for_euros(euro_field):
     taken = [typed for typed in ("¥19.800", "19800 JPY", "$129.99", "£45") if euro_field.type(typed).status_code != 400]
     assert (taken, euro_field.stored()) == ([], [])
@@ -122,3 +121,10 @@ def test_a_height_that_cannot_be_right_is_refused(client, typed):
     refused = client.patch(f"/api/figures/{MIKU}", json={"height_mm": typed})
     assert refused.status_code == 400 and "Millimetern" in refused.get_json()["error"]
     assert query(f"SELECT height_mm FROM figures WHERE id={MIKU}") == [{"height_mm": 250}]
+
+
+@pytest.mark.parametrize("field", ["source_url", "image_url"])
+@pytest.mark.parametrize("link", ["https://", "http:///bild.jpg", "https://[abc"])
+def test_a_link_without_a_host_is_refused(client, field, link):
+    answer = client.patch(f"/api/figures/{MIKU}", json={field: link})
+    assert (answer.status_code, answer.get_json()["error"]) == (400, "Der Link ist unvollständig.")

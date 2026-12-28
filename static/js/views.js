@@ -177,8 +177,8 @@ function preorderGroups(rows){
     let key,label;
     if(!open){key=`z-${row.status}`;label=statusLabel(row.status)}
     else if(!row.expected_release){key='y-none';label='Ohne Termin'}
-    else if(row.expected_release.slice(0,7)<month){key='0-overdue';label='Überfällig'}
-    else{key=`1-${row.expected_release.slice(0,7)}`;label=row.expected_release.slice(0,7)===month?`Diesen Monat · ${partialDate(row.expected_release.slice(0,7))}`:partialDate(row.expected_release.slice(0,7))}
+    else if(isOverdue(row.expected_release)){key='0-overdue';label='Überfällig'}
+    else{key=`1-${row.expected_release.slice(0,7)}${row.expected_release.length===4?'-13':''}`;label=row.expected_release.slice(0,7)===month?`Diesen Monat · ${partialDate(row.expected_release.slice(0,7))}`:partialDate(row.expected_release.slice(0,7))}
     if(!groups.has(key))groups.set(key,{label,rows:[]});
     groups.get(key).rows.push(row);
   }

@@ -117,7 +117,7 @@ def build_authorization_request(config, redirect_uri):
 def exchange_code(config, redirect_uri, code, code_verifier):
     endpoints = resolved_endpoints(config)
     session = _session_for(config, redirect_uri)
-    return session.fetch_token(endpoints["token_url"], code=code, code_verifier=code_verifier)
+    return session.fetch_token(endpoints["token_url"], code=code, code_verifier=code_verifier, timeout=_REQUEST_TIMEOUT)
 
 
 @_as_oauth_error

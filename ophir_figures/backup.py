@@ -16,12 +16,13 @@
 import csv
 import io
 import json
+import re
 
 from flask import Response, jsonify, request
 
 from .collection import CONDITIONS, clean_entry_fields
 from .config import APP_NAME, jload, now_iso
-from .figures import TEXT_FIELDS, clean_figure_fields, fold_key, in_use
+from .figures import TEXT_FIELDS, clean_figure_fields, fold_key, in_use, link_host
 from .preorders import STATUSES, clean_preorder_fields
 from .prices import market_value_sql
 from .schema import ensure_user_lists
@@ -84,9 +85,14 @@ def csv_response(rows, header, filename):
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";")
     writer.writerow(header)
-    writer.writerows(rows)
+    writer.writerows([text_cell(cell) for cell in row] for row in rows)
     # A BOM, so Excel reads the umlauts as UTF-8.
     return Response("﻿" + buffer.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename={filename}"})
+
+
+def text_cell(value):
+    """A spreadsheet runs a cell that starts like a formula; with an apostrophe in front it stays text."""
+    return f"'{value}" if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
 
 
 def money_cell(value):
@@ -138,7 +144,11 @@ def read_backup(payload):
     for raw in data["figures"]:
         if not isinstance(raw, dict) or "ref" not in raw:
             raise BackupError("Eine Figur der Sicherung hat keine Kennung.")
-        fields, error = clean_figure_fields({key: raw.get(key) for key in (*FIGURE_EXPORT_FIELDS, "attributes") if key in raw})
+        values = {key: raw.get(key) for key in (*FIGURE_EXPORT_FIELDS, "attributes") if key in raw}
+        for key in ("source_url", "image_url"):
+            if re.match(r"\s*https?://", str(values.get(key) or ""), re.I) and not link_host(values[key]):
+                values[key] = ""   # an unfinished link, as older versions took it, does not stop a restore
+        fields, error = clean_figure_fields(values)
         if error:
             raise BackupError(f"Figur „{raw.get('name') or raw['ref']}“: {error}")
         figures[raw["ref"]] = fields
@@ -172,6 +182,25 @@ def match_figures(connection, figures):
         if matches[ref] is None and figure_id not in taken:
             matches[ref] = figure_id
             taken.add(figure_id)
+    return matches
+
+
+def match_preorders(connection, uid, preorders):
+    """For each (figure id, fields) of the backup the account's preorder that is the same one (same
+    figure, shop, order date and number), or None. Alike ones are told apart by their other fields,
+    and none stands for two of the backup."""
+    def identity(figure_id, order):
+        return figure_id, *(order.get(key) or "" for key in ("shop", "ordered_at", "order_number"))
+    present = {}
+    for row in connection.execute("SELECT * FROM preorders WHERE user_id=? ORDER BY id", (uid,)):
+        present.setdefault(identity(row["figure_id"], dict(row)), []).append(row)
+    pairs = sorted((-sum(row[key] == value for key, value in fields.items()), position, row["id"])
+                   for position, (figure_id, fields) in enumerate(preorders) for row in present.get(identity(figure_id, fields), []))
+    matches, taken = [None] * len(preorders), set()
+    for _, position, preorder_id in pairs:
+        if matches[position] is None and preorder_id not in taken:
+            matches[position] = preorder_id
+            taken.add(preorder_id)
     return matches
 
 
@@ -227,17 +256,16 @@ def restore(connection, uid, data, figures, strategy):
             raise BackupError(f"{what} verweist auf eine Figur, die nicht in der Sicherung steht.")
         return ids[item["figure_ref"]]
 
-    preorder_ids = []
-    for item in data.get("preorders") or []:
+    preorder_ids, items, preorders = [], data.get("preorders") or [], []
+    for item in items:
         figure_id = figure_of(item, "Eine Vorbestellung")
         fields, error = clean_preorder_fields({key: item.get(key) for key in PREORDER_FIELDS if key in item})
         if error:
             raise BackupError(f"Vorbestellung: {error}")
-        existing = connection.execute(
-            "SELECT id FROM preorders WHERE user_id=? AND figure_id=? AND shop=? AND ordered_at=? AND order_number=?",
-            (uid, figure_id, fields.get("shop", ""), fields.get("ordered_at", ""), fields.get("order_number", ""))).fetchone()
+        preorders.append((figure_id, fields))
+    for item, (figure_id, fields), existing in zip(items, preorders, match_preorders(connection, uid, preorders)):
         if existing:
-            preorder_ids.append(existing["id"])
+            preorder_ids.append(existing)
             changes["preorders_skipped"] += 1
             continue
         columns = ["user_id", "figure_id", "created_at", "updated_at", *fields]
@@ -323,7 +351,9 @@ def undo_import(operation_id):
             continue
         if row.get("preorder_id") and not connection.execute("SELECT 1 FROM preorders WHERE id=?", (row["preorder_id"],)).fetchone():
             row["preorder_id"] = None   # deleted since; the copies stay
-        columns = [key for key in row if key != "id"]
+        # Under its old number, by which an earlier restore knows it; a new one if that is taken by now.
+        taken = connection.execute("SELECT 1 FROM collection_entries WHERE id=?", (row["id"],)).fetchone()
+        columns = [key for key in row if key != "id" or not taken]
         connection.execute(f"INSERT INTO collection_entries({','.join(columns)}) VALUES({','.join('?' for _ in columns)})",
                            [row[key] for key in columns])
     for figure_id in changes.get("figures") or []:

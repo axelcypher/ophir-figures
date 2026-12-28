@@ -30,7 +30,7 @@ async function renderDashboard(){
         <div class="fig-card-head"><h2>Demnächst</h2><button type="button" class="link-button" data-dashboard-route="preorders">Alle Vorbestellungen</button></div>
         ${preorders.upcoming.length?`<div class="fig-upcoming">${preorders.upcoming.map(row=>`<button type="button" class="fig-upcoming-row" data-open-figure="${row.figure_id}">
           <img loading="lazy" src="${figureThumb(row)}" alt=""><span><b>${escapeHtml(row.figure_name)}</b><small>${escapeHtml([row.shop,statusLabel(row.status)].filter(Boolean).join(' · '))}${row.delays?` · ${row.delays}× verschoben`:''}</small></span>
-          <span class="fig-upcoming-when ${row.expected_release&&row.expected_release.slice(0,7)<thisMonth()?'overdue':''}">${escapeHtml(partialDate(row.expected_release)||'offen')}${row.outstanding?`<small>${money(row.outstanding)} offen</small>`:''}</span></button>`).join('')}</div>`
+          <span class="fig-upcoming-when ${isOverdue(row.expected_release)?'overdue':''}">${escapeHtml(partialDate(row.expected_release)||'offen')}${row.outstanding?`<small>${money(row.outstanding)} offen</small>`:''}</span></button>`).join('')}</div>`
           :'<p class="muted">Keine offenen Vorbestellungen.</p>'}
       </section>
       <section class="settings-section fig-dashboard-card">

@@ -90,7 +90,7 @@ def test_redirects_are_followed_to_the_page(shop):
     shop.answers["/a"] = redirect("b?x=1", 301)
     shop.answers["/b"] = redirect(f"{shop.base}/shop/c", 307)
     shop.answers["/shop/c"] = 200, {"Content-Type": "Text/HTML; charset=utf-8"}, PAGE
-    assert fetch(f"  {shop.base}/a ") == (f"{shop.base}/shop/c", "text/html", PAGE)
+    assert fetch(f"  {shop.base}/a ") == (f"{shop.base}/shop/c", "text/html; charset=utf-8", PAGE)
     assert shop.paths() == ["/a", "/b?x=1", "/shop/c"]
 
 
@@ -194,7 +194,6 @@ def test_an_unreadable_address_is_a_message(shop, client, way):
     assert answer.status_code == 422 and answer.get_json()["error"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="BUG OF-11: eine sehr tief verschachtelte Seite lässt den Link-Import mit Fehler 500 abbrechen (RecursionError)")
 def test_a_deeply_nested_page_is_read_like_any_other(shop, client):
     shop.answers["/figur"] = 200, HTML, PAGE + b"<div>" * 5000
     answer = client.post("/api/figures/link-import", json={"url": f"{shop.base}/figur"})

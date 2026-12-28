@@ -13,6 +13,7 @@ import hashlib
 import io
 import os
 import time
+import uuid
 
 from flask import Response, jsonify, request, send_file
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -44,6 +45,13 @@ class ImageError(Exception):
     pass
 
 
+def write_whole(target, payload):
+    """Writes a file that is there completely or not at all, also when two requests write it at once."""
+    temporary = target.with_name(f"{target.name}.{uuid.uuid4().hex}.tmp")
+    temporary.write_bytes(payload)
+    os.replace(temporary, target)
+
+
 def store_image(payload):
     """Checks that the bytes are a picture and stores them; returns the image key."""
     if len(payload) > MAX_IMAGE_BYTES:
@@ -51,19 +59,19 @@ def store_image(payload):
     Image.MAX_IMAGE_PIXELS = MAX_PIXELS
     try:
         with Image.open(io.BytesIO(payload)) as image:
-            image_format = image.format
+            image_format, pixels = image.format, image.width * image.height
             image.verify()
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError, SyntaxError, ValueError):
         raise ImageError(f"Die Datei ist kein lesbares Bild ({FORMAT_NAMES}).")
     if image_format not in FORMATS:
         raise ImageError(f"Bilder bitte als {FORMAT_NAMES}.")
+    if pixels > MAX_PIXELS:   # Pillow itself only warns up to twice as many
+        raise ImageError(f"Das Bild ist zu groß (höchstens {MAX_PIXELS // 1_000_000} Megapixel).")
     key = f"{hashlib.sha256(payload).hexdigest()}.{FORMATS[image_format][0]}"
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
     target = IMAGE_DIR / key
     if not target.exists():
-        temporary = target.with_name(f"{key}.{os.getpid()}.tmp")
-        temporary.write_bytes(payload)
-        os.replace(temporary, target)
+        write_whole(target, payload)
     return key
 
 
@@ -110,9 +118,7 @@ def thumbnail_path(key, width=THUMB_WIDTH):
             image = image.convert("RGBA" if "transparency" in image.info or image.mode in ("LA", "P") else "RGB")
         buffer = io.BytesIO()
         image.save(buffer, "WEBP", quality=82, method=4)
-    temporary = target.with_name(f"{target.name}.{os.getpid()}.tmp")
-    temporary.write_bytes(buffer.getvalue())
-    os.replace(temporary, target)
+    write_whole(target, buffer.getvalue())
     return target
 
 

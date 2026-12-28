@@ -62,7 +62,7 @@ def check_url(url):
 
 
 def fetch(url, max_bytes, accept="*/*", session=None):
-    """(final url, content type, body bytes). Raises FetchError."""
+    """(final url, content type as sent, with its charset if any, body bytes). Raises FetchError."""
     http = session or requests
     current = check_url(url)
     for _ in range(MAX_REDIRECTS + 1):
@@ -98,7 +98,7 @@ def fetch(url, max_bytes, accept="*/*", session=None):
                         raise FetchError("Die Antwort ist zu groß.")
             except requests.RequestException as error:
                 raise FetchError(f"Die Antwort ist unterwegs abgebrochen ({type(error).__name__}).")
-            return current, (response.headers.get("Content-Type") or "").split(";")[0].strip().lower(), bytes(body)
+            return current, (response.headers.get("Content-Type") or "").strip().lower(), bytes(body)
         finally:
             response.close()
     raise FetchError("Zu viele Weiterleitungen.")

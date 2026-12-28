@@ -49,6 +49,13 @@ def check_url(url):
         raise FetchError(UNREADABLE_URL)
     if parsed.scheme not in ("http", "https") or not host:
         raise FetchError("Nur http- und https-Links können abgerufen werden.")
+    if "\\" in parsed.geturl():
+        raise FetchError(UNREADABLE_URL)
+    # The host as requests will ask for it, so the address checked is the address fetched.
+    try:
+        host = urlparse(requests.Request("GET", parsed.geturl()).prepare().url).hostname
+    except (requests.RequestException, ValueError):
+        raise FetchError(UNREADABLE_URL)
     if not public_address(host):
         raise FetchError("Adressen im lokalen Netz werden nicht abgerufen.")
     return parsed.geturl()

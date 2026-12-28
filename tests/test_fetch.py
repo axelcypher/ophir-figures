@@ -73,6 +73,17 @@ def test_a_redirect_is_checked_before_it_is_followed(shop, target):
     assert shop.paths() == ["/figur"]
 
 
+@pytest.mark.parametrize("way", ["link", "redirect"])
+def test_an_address_two_parsers_read_differently_does_not_reach_an_internal_host(shop, client, monkeypatch, way):
+    monkeypatch.setattr(ophir_figures.fetch, "public_address", lambda host: host == "shop.example.test" or (way == "redirect" and host == "127.0.0.1"))
+    with local_web() as internal:
+        hidden = f"{internal.base}\\@shop.example.test/"
+        shop.answers["/figur"] = redirect(hidden)
+        answer = client.post("/api/figures/link-import", json={"url": hidden if way == "link" else f"{shop.base}/figur"})
+        assert internal.seen == []
+        assert answer.status_code == 422
+
+
 # ---- what a site may answer ----------------------------------------------------------------------
 
 def test_redirects_are_followed_to_the_page(shop):

@@ -75,7 +75,7 @@ A preset per product line (`line_presets`, migration 0005) holds what the line u
 
 ### fetch.py
 
-- `fetch(url, max_bytes, accept)` -> `(final url, content type, bytes)`; raises `FetchError` with a German message and `blocked` (True for 401/403/429/503: the site refuses automatic requests, the message points to the bookmarklet). Only http(s), only hosts whose every address is global (no loopback, private, link-local, multicast), redirects followed by hand (5) and each checked, 15 s timeout, size limit. User agent `Mozilla/5.0 (compatible; OphirFigures/1.0; +…)`.
+- `fetch(url, max_bytes, accept)` -> `(final url, content type, bytes)`; raises `FetchError` with a German message and `blocked` (True for 401/403/429/503: the site refuses automatic requests, the message points to the bookmarklet). Only http(s), only hosts whose every address is global (no loopback, private, link-local, multicast), the host checked as requests will ask for it, redirects followed by hand (5) and each checked, 15 s timeout, size limit. User agent `Mozilla/5.0 (compatible; OphirFigures/1.0; +…)`.
 
 ## Dependencies
 

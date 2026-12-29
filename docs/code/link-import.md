@@ -26,7 +26,7 @@ Answer: `{fields, offer, warnings, unmapped, duplicate, preset}` - `fields` in t
 
 ### Reading the page
 
-Its encoding is the charset of the Content-Type header, else the one the page names, else UTF-8 (`decode_page`). Elements nested deeper than `MAX_DEPTH` are read side by side.
+Its encoding is the charset of the Content-Type header, else the one the page names, else UTF-8 (`decode_page`). Elements nested deeper than `MAX_DEPTH` are read side by side. Reading texts and label/value pairs ends after `MAX_READING` steps, far above what real pages need. A currency counts only as a three-letter code (`currency_code`).
 
 ## Dependencies
 

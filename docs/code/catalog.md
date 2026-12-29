@@ -50,7 +50,7 @@ A preset per product line (`line_presets`, migration 0005) holds what the line u
 ### search.py
 
 - `score(query, text1, weight1, ...)` (SQL `search_score`), `matches`, `query(text)`; `figure_fields(row)` and `figure_score_sql(param, alias)` with the weights: name and original name 4, characters and JAN 3, series, manufacturer and brand 2, line/category/scale/edition/sculptor 1, description 0.4.
-- Every word must be in some field (spaces and punctuation inside a field ignored); words of 4+ letters without digits may be one edit off (two from 8 letters). Text with `| ^ $ \ [ ] * + ? { }` is matched literally or as a regular expression.
+- Every word must be in some field (spaces and punctuation inside a field ignored); words of 4+ letters without digits may be one edit off (two from 8 letters). Text with `| ^ $ \ [ ] * + ? { }` is matched literally or as a regular expression. Expressions run on RE2 (`google-re2`), whose time grows only with the text; lookarounds and back-references do not exist there, such a query counts as typed, and `\w`, `\d`, `\b` mean ASCII.
 
 ### images.py
 
@@ -75,11 +75,11 @@ A preset per product line (`line_presets`, migration 0005) holds what the line u
 
 ### fetch.py
 
-- `fetch(url, max_bytes, accept)` -> `(final url, content type with its charset, bytes)`; raises `FetchError` with a German message and `blocked` (True for 401/403/429/503: the site refuses automatic requests, the message points to the bookmarklet). Only http(s), only hosts whose every address is global (no loopback, private, link-local, multicast), the host checked as requests will ask for it, redirects followed by hand (5) and each checked, 15 s timeout, size limit. User agent `Mozilla/5.0 (compatible; OphirFigures/1.0; +…)`.
+- `fetch(url, max_bytes, accept)` -> `(final url, content type with its charset, bytes)`; raises `FetchError` with a German message and `blocked` (True for 401/403/429/503: the site refuses automatic requests, the message points to the bookmarklet). Only http(s), only hosts whose every address is global (no loopback, private, link-local, multicast), the host checked as requests will ask for it and again where the connection is made (`PublicSession`: one lookup, the connection goes to the address that was checked), redirects followed by hand (5) and each checked, 15 s timeout, size limit. User agent `Mozilla/5.0 (compatible; OphirFigures/1.0; +…)`.
 
 ## Dependencies
 
-- `web` (app, db, guards), `config`, `prices` <-> `figures`, `preorders.preorder_rows` (figure detail), Pillow (images), requests (fetch)
+- `web` (app, db, guards), `config`, `prices` <-> `figures`, `preorders.preorder_rows` (figure detail), Pillow (images), requests (fetch), google-re2 (search)
 
 ## Decisions and assumptions
 

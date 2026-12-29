@@ -15,6 +15,7 @@ Nothing is saved here: the result fills the form, which the user checks and save
 
 import json
 import re
+from collections import Counter
 from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import urljoin
@@ -28,9 +29,14 @@ from .web import app, db, login_required
 
 MAX_PAGE_BYTES = 4 * 1024 * 1024
 MAX_SNAPSHOT_FIELDS = 200
-# Elements nested deeper than this are read as if they were side by side, as browsers do it: the tree is
-# read recursively.
+# What reading the texts and label/value pairs of a page may cost, in elements looked at (nested ones
+# count once per level). Real pages stay far below; what lies beyond is left out.
+MAX_READING = 500_000
+# Elements nested deeper than this are read as if they were side by side, as browsers do it.
 MAX_DEPTH = 400
+# A text of the page's JSON-LD, and a text a date is looked for in, are read up to here.
+MAX_TEXT = 10_000
+MAX_DATE_TEXT = 300
 VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 
 # Product lines whose name settles the line (and often the category). Longest first wins.
@@ -71,6 +77,17 @@ LABELS = {
 }
 
 
+class Effort:
+    """What may still be spent on reading a page."""
+
+    def __init__(self, left=None):
+        self.left = MAX_READING if left is None else left
+
+    def spend(self, amount):
+        self.left -= amount
+        return self.left >= 0
+
+
 class Node:
     __slots__ = ("tag", "attrs", "children", "parent", "depth")
 
@@ -81,23 +98,32 @@ class Node:
     def elements(self):
         return [child for child in self.children if isinstance(child, Node)]
 
-    def walk(self):
-        for child in self.children:
-            if isinstance(child, Node):
-                yield child
-                yield from child.walk()
+    def walk(self, effort=None):
+        """Every element below this one, in document order (without recursion: a page may nest
+        deeper than Python does); as far as the effort goes."""
+        if effort and effort.left <= 0:
+            return
+        waiting = self.elements()[::-1]
+        while waiting:
+            node = waiting.pop()
+            if effort and not effort.spend(1):
+                return
+            yield node
+            waiting += node.elements()[::-1]
 
-    def text(self):
-        parts = []
-        for child in self.children:
-            if isinstance(child, Node):
-                if child.tag in ("script", "style", "noscript", "template"):
-                    continue
-                if child.tag == "br":
-                    parts.append(" ")
-                parts.append(child.text())
-            else:
+    def text(self, effort):
+        """The text in this element, as far as the effort goes."""
+        if effort.left <= 0:
+            return ""
+        parts, waiting = [], self.children[::-1]
+        while waiting:
+            child = waiting.pop()
+            if not effort.spend(1 if isinstance(child, Node) else 1 + len(child) // 100):
+                break
+            if not isinstance(child, Node):
                 parts.append(child)
+            elif child.tag not in ("script", "style", "noscript", "template"):
+                waiting += child.children[::-1]
         return re.sub(r"\s+", " ", " ".join(parts)).strip()
 
     def classes(self):
@@ -111,22 +137,27 @@ class TreeBuilder(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.root = Node("#root", {}, None)
         self.current = self.root
+        self.open = Counter()   # tags open at the moment, so a stray end tag costs nothing
 
     def handle_starttag(self, tag, attrs):
         node = Node(tag, {key: value or "" for key, value in attrs}, self.current)
         self.current.children.append(node)
         if tag not in VOID_TAGS and node.depth < MAX_DEPTH:
             self.current = node
+            self.open[tag] += 1
 
     def handle_startendtag(self, tag, attrs):
         self.current.children.append(Node(tag, {key: value or "" for key, value in attrs}, self.current))
 
     def handle_endtag(self, tag):
+        if not self.open[tag]:
+            return
         node = self.current
-        while node is not self.root and node.tag != tag:
+        while node.tag != tag:
+            self.open[node.tag] -= 1
             node = node.parent
-        if node is not self.root:
-            self.current = node.parent
+        self.open[tag] -= 1
+        self.current = node.parent
 
     def handle_data(self, data):
         self.current.children.append(data)
@@ -145,9 +176,12 @@ def snapshot_from_html(html, url):
     builder.feed(html)
     builder.close()
     root = builder.root
-    meta, jsonld, fields = {}, [], {}
+    meta, jsonld, fields, effort = {}, [], {}, Effort()
+    following = {}   # <dt> -> the element after it
     title = heading = canonical = ""
-    for node in root.walk():
+    for node in (root, *root.walk()):
+        siblings = node.elements()
+        following.update((first, second) for first, second in zip(siblings, siblings[1:]) if first.tag == "dt")
         if node.tag == "meta":
             key = node.attrs.get("property") or node.attrs.get("name") or node.attrs.get("itemprop")
             if key and node.attrs.get("content") and key not in meta:
@@ -155,9 +189,9 @@ def snapshot_from_html(html, url):
         elif node.tag == "link" and "canonical" in (node.attrs.get("rel") or "").lower().split() and not canonical:
             canonical = urljoin(url, node.attrs.get("href") or "")
         elif node.tag == "title" and not title:
-            title = node.text()
+            title = node.text(effort)
         elif node.tag == "h1" and not heading:
-            heading = node.text()
+            heading = node.text(effort)
         elif node.tag == "script" and "ld+json" in (node.attrs.get("type") or "").lower():
             raw = "".join(child for child in node.children if isinstance(child, str)).strip()
             try:
@@ -166,32 +200,37 @@ def snapshot_from_html(html, url):
                 pass
     for node in root.walk():
         if "data-field" in node.classes():
-            label = next((child for child in node.walk() if "data-label" in child.classes()), None)
-            value = next((child for child in node.walk() if "data-value" in child.classes()), None)
+            label = next((child for child in node.walk(effort) if "data-label" in child.classes()), None)
+            value = next((child for child in node.walk(effort) if "data-value" in child.classes()), None)
             if label and value:
-                add_field(fields, label.text(), value.text())
+                add_field(fields, label.text(effort), value.text(effort))
     for node in root.walk():
         if node.tag == "dt":
-            siblings = node.parent.elements()
-            index = siblings.index(node)
-            if index + 1 < len(siblings) and siblings[index + 1].tag == "dd":
-                add_field(fields, node.text(), siblings[index + 1].text())
+            value = following.get(node)
+            if value and value.tag == "dd":
+                add_field(fields, node.text(effort), value.text(effort))
         elif node.tag == "tr":
             cells = [child for child in node.elements() if child.tag in ("th", "td")]
             if len(cells) == 2:
-                add_field(fields, cells[0].text(), cells[1].text())
+                add_field(fields, cells[0].text(effort), cells[1].text(effort))
     return {"url": url, "canonical": canonical, "title": title, "heading": heading, "meta": meta, "jsonld": jsonld, "fields": fields}
 
 
 def walk_jsonld(value):
-    if isinstance(value, list):
-        for item in value:
-            yield from walk_jsonld(item)
-    elif isinstance(value, dict):
-        yield value
-        for key in ("@graph", "hasVariant", "mainEntity", "itemListElement", "item"):
-            if key in value:
-                yield from walk_jsonld(value[key])
+    waiting = [value]
+    while waiting:
+        value = waiting.pop()
+        if isinstance(value, list):
+            waiting += value[::-1]
+        elif isinstance(value, dict):
+            yield value
+            waiting += [value[key] for key in ("item", "itemListElement", "mainEntity", "hasVariant", "@graph") if key in value]
+
+
+def currency_code(value):
+    """'eur' -> 'EUR'; '' for what is no three-letter code."""
+    code = str(value or "").strip().upper()
+    return code if re.fullmatch(r"[A-Z]{3}", code, re.A) else ""
 
 
 def types_of(item):
@@ -211,7 +250,7 @@ def ld_text(value):
         return ld_text(value.get("name") or value.get("@value") or value.get("url"))
     if isinstance(value, list):
         return ld_text(value[0]) if value else ""
-    return unescape(str(value or "")).strip()
+    return unescape(str(value or "")[:MAX_TEXT]).strip()
 
 
 def ld_image(value):
@@ -238,7 +277,7 @@ def offer_of(product):
             price = specification.get("price")
         amount = parse_number(price)
         if amount is not None:
-            currency = str(offer.get("priceCurrency") or specification.get("priceCurrency") or "").upper()
+            currency = currency_code(offer.get("priceCurrency") or specification.get("priceCurrency"))
             return {"price": amount, "currency": currency}
     return None
 
@@ -302,9 +341,10 @@ def strip_roles(value, prefer=None):
 
 
 def first_date(text):
+    text = (text or "")[:MAX_DATE_TEXT]
     for pattern in (r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}", r"\d{1,2}[./]\d{1,2}[./]\d{4}", r"\d{4}年\d{1,2}月(?:\d{1,2}日)?",
                     r"\d{4}[-/.]\d{1,2}", r"\d{1,2}[/.]\d{4}", r"[A-Za-zäÄ]+\.?\s+\d{4}", r"\b\d{4}\b"):
-        for match in re.finditer(pattern, text or ""):
+        for match in re.finditer(pattern, text):
             value, error = normalize_date(match.group(0))
             if value and not error:
                 return value
@@ -425,7 +465,7 @@ def extract(snapshot):
     if not offer and (meta.get("og:price:amount") or meta.get("product:price:amount")):
         amount = parse_number(meta.get("product:price:amount") or meta.get("og:price:amount"))
         if amount is not None:
-            offer = {"price": amount, "currency": (meta.get("product:price:currency") or meta.get("og:price:currency") or "").upper()}
+            offer = {"price": amount, "currency": currency_code(meta.get("product:price:currency") or meta.get("og:price:currency"))}
     listed = price_from_text(price_text) if price_text else None
     retail = listed or offer
     if retail and retail["price"]:

@@ -2,6 +2,7 @@
 sizes and dates in running text, half-broken markup. What a page does not say ends in an empty field
 and at most in a note, never in an error and never in a wrong value."""
 import json
+import time
 
 import pytest
 
@@ -212,3 +213,29 @@ def test_a_snapshot_of_any_shape_is_cut_down_to_size(client, snapshot):
 def test_a_snapshot_has_thirty_blocks_of_data_at_most(client, blocks_before, name):
     snapshot = {"title": "Titel", "jsonld": [{}] * blocks_before + [{"@type": "Product", "name": "Rem"}]}
     assert client.post("/api/figures/link-import", json={"snapshot": snapshot}).get_json()["fields"]["name"] == name
+
+
+# ---- large pages ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("html", [
+    "<dl>" + "<dt></dt>" * 100_000, "<dl>" + "<dt>a</dt><dd>" * 50_000, "<div>" * 100_000 + "</p>" * 100_000,
+    "<div class=data-field>" * 50_000, "<table><tr><td></td><td>" * 30_000, "<h1>" * 100_000,
+    '<title>Miku</title><meta name="description" content="' + "a" * 1_000_000 + '">',
+    f'<script type="application/ld+json">{json.dumps({"@type": ["Product", "Book"], "releaseDate": "a" * 1_000_000, "datePublished": "a" * 1_000_000, "author": ["(, " * 100_000]})}</script>',
+], ids=["dt", "dt and dd", "end tags", "data fields", "rows", "headings", "description", "json-ld"])
+def test_a_large_page_is_read_in_reasonable_time(read, html):
+    started = time.monotonic()
+    read(html)
+    assert time.monotonic() - started < 10
+
+
+def test_label_and_value_belong_together_wherever_they_stand():
+    page = "<dl><dt>A<dd>1<dt>B</dt><dd>2</dd><dt>C</dt><dt>D</dt><dd>4</dd></dl><dt>E</dt> <dd>5</dd></p><table><tr><th>F</th><td>6<br>7</td></tr></table>"
+    fields = ophir_figures.link_import.snapshot_from_html(page, SHOP)["fields"]
+    assert {label: fields.get(label) for label in "BCDEF"} == {"B": "2", "C": None, "D": "4", "E": "5", "F": "6 7"}
+
+
+@pytest.mark.parametrize("currency", ["EURO", "E", "<b>", 5, ["EUR"], None])
+def test_a_currency_is_a_code_of_three_letters(currency):
+    offer = ophir_figures.link_import.offer_of({"offers": {"price": 5, "priceCurrency": currency}})
+    assert offer == {"price": 5, "currency": ""}

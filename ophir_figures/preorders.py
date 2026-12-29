@@ -14,7 +14,7 @@ from flask import jsonify, request
 
 from .config import now_iso, today_iso
 from .figures import normalize_date
-from .prices import parse_amount
+from .prices import PRICE_DIGITS, parse_amount
 from .web import app, db, login_required, user_id
 
 STATUSES = {"ordered": "Bestellt", "paid": "Bezahlt", "shipped": "Versendet", "delivered": "Angekommen", "cancelled": "Storniert"}
@@ -139,11 +139,12 @@ def clean_preorder_fields(payload, partial=False):
 
 
 def booked_values(preorder):
-    """What a booked copy takes over from its order."""
+    """What a booked copy takes over from its order. Its price is kept finer than a cent, so that the
+    copies together cost what the order did (100 € for three)."""
     total = total_of(preorder)
     return {
         "quantity": preorder["quantity"],
-        "purchase_price": round(total / preorder["quantity"], 2) if total is not None else None,
+        "purchase_price": round(total / preorder["quantity"], PRICE_DIGITS) if total is not None else None,
         "purchased_at": preorder["ordered_at"] or (preorder["delivered_at"] or today_iso()),
         "shop": preorder["shop"],
     }

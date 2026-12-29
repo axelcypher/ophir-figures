@@ -81,11 +81,29 @@ def test_taking_an_arrival_back_takes_out_only_what_it_booked(client, status):
 
 
 @pytest.mark.parametrize("amounts, per_copy", [
-    ({}, None), ({"price": 0}, 0), ({"shipping": 15}, 5), ({"price": 100}, 33.33), ({"price": "89,97", "shipping": "0,03"}, 30),
+    ({}, None), ({"price": 0}, 0), ({"shipping": 15}, 5), ({"price": 100}, 33.333333), ({"price": "89,97", "shipping": "0,03"}, 30),
 ])
 def test_what_a_booked_copy_cost(client, amounts, per_copy):
     order(client, status="delivered", quantity=3, **amounts)
     assert copies()[0]["purchase_price"] == per_copy
+
+
+def test_copies_together_cost_what_the_order_did(client):
+    arrived = order(client, status="delivered", quantity=3, price=100)
+    entry_id = arrived["booked_entry_ids"][0]
+
+    def spent():
+        return client.get("/api/collection").get_json()["stats"]["spent"]
+    assert spent() == 100
+    client.patch(f"/api/collection/{entry_id}", json={"purchase_price": "33,33", "location": "Vitrine 2"})
+    assert (spent(), copies()[0]["location"]) == (100, "Vitrine 2"), "the form saved without touching the price"
+    backup = client.get("/api/export.json").get_json()
+    assert backup["collection"][0]["purchase_price"] == copies()[0]["purchase_price"]
+    removed = client.delete(f"/api/collection/{entry_id}").get_json()["deleted"]
+    entry = client.post("/api/collection", json=removed).get_json()
+    assert spent() == 100, "put back"
+    client.patch(f"/api/collection/{entry['id']}", json={"purchase_price": "33,34"})
+    assert spent() == 100.02, "a price somebody typed counts as typed"
 
 
 def test_a_copy_is_dated_when_it_was_ordered_or_else_when_it_arrived(client):

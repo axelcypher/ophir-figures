@@ -86,8 +86,8 @@ def refuse_when_slave():
 
 def local_account(identity):
     """This app's account id for a person signed in at the master: the account linked to them,
-    else an unlinked one with their email or username (linked from now on), else a new one without
-    a password of its own and with its default wishlist. Display name, email and role follow the
+    else, for an admin, an unlinked one with their email or username (linked from now on), else a
+    new one without a password of its own and with its default wishlist. Display name, email and role follow the
     master."""
     from .auth import unique_username_from  # auth imports this module
 
@@ -97,11 +97,11 @@ def local_account(identity):
     name = identity["name"] or identity["username"] or subject
     row = connection.execute("SELECT id FROM users WHERE auth_subject=?", (subject,)).fetchone()
     if row is None:
-        if identity["email"]:
+        if role == "admin" and identity["email"]:
             row = connection.execute(
                 "SELECT id FROM users WHERE auth_subject='' AND email!='' AND lower(email)=lower(?) ORDER BY id LIMIT 1", (identity["email"],),
             ).fetchone()
-        if row is None and identity["username"]:
+        if row is None and role == "admin" and identity["username"]:
             row = connection.execute(
                 "SELECT id FROM users WHERE auth_subject='' AND lower(username)=lower(?)", (identity["username"],),
             ).fetchone()

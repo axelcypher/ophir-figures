@@ -13,6 +13,8 @@ from .config import CURRENCY, now_iso
 from .web import app, db, login_required, user_id
 
 PRICE_LIMIT = 1_000_000
+# A price per copy, worked out from what several cost together.
+PRICE_DIGITS = 6
 
 
 def market_value_sql(figure_column="f.id"):
@@ -26,7 +28,7 @@ def collection_value_sql(entry="c", figure_column="c.figure_id"):
     return f"({entry}.quantity * COALESCE({market_value_sql(figure_column)}, {entry}.purchase_price, 0))"
 
 
-def parse_amount(value, field="Betrag", allow_none=True, other_currencies=False):
+def parse_amount(value, field="Betrag", allow_none=True, other_currencies=False, digits=2):
     """A money amount from a form, typed as Germans and others do: 189,90 / 189.90 / 1.299,00 /
     1,299.00 / 19.800 (thousands, as yen prices are written). Amounts are in euros, so one marked with
     another currency is refused, unless `other_currencies` (a retail price, which has its currency next
@@ -48,7 +50,7 @@ def parse_amount(value, field="Betrag", allow_none=True, other_currencies=False)
         else:
             text = text.replace(",", ".")
     try:
-        amount = round(float(text), 2)
+        amount = round(float(text), digits)
     except ValueError:
         return None, f"{field} ist keine Zahl."
     if amount != amount or amount in (float("inf"), float("-inf")):

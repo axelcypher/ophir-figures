@@ -16,7 +16,7 @@ A row (`preorder_rows(uid, where, params)`, also used by the figure detail): the
 Status effects (`apply_status_side_effects`):
 
 - to `paid`: `paid` is raised to the total if it was lower (logged as a `paid` event);
-- to `delivered`: `delivered_at` = today unless set; the copies are booked once (`book_delivery`): condition `sealed`, purchase price = total / quantity, date = `ordered_at`, shop, note `Vorbestellung <order number>`;
+- to `delivered`: `delivered_at` = today unless set; the copies are booked once (`book_delivery`): condition `sealed`, purchase price = total / quantity (`PRICE_DIGITS` decimals, so that the copies together cost what the order did), date = `ordered_at`, shop, note `Vorbestellung <order number>`;
 - from `delivered` to anything else: `delivered_at` cleared, booked rows deleted;
 - while `delivered`, a changed quantity, price, shipping, shop or order date is carried over to the booked rows (`correct_booking`); everything else about them stays, and rows removed from the collection are not booked again.
 

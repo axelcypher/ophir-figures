@@ -41,7 +41,7 @@ Every app also needs the same `SECRET_KEY` (in the homelab: `kv/docker-secrets/o
 
 - Identity of every request comes from the token. With a valid, fresh token the slave finds its own account for the master's `sub`:
   1. the account whose `users.auth_subject` is `sub`;
-  2. else an account not linked yet with the same email (case-insensitive), then with the same username (case-insensitive), which is linked from then on;
+  2. else, for an admin of the master, an account not linked yet with the same email (case-insensitive), then with the same username (case-insensitive), which is linked from then on;
   3. else a new account: username from the token (made unique), no password of its own, plus whatever a new account needs in the app (Ophir Figures: the default wishlist, `schema.ensure_user_lists`; Ophir Cards: the default watchlists).
   Display name and role are taken from the token on every request, the email when the token has one.
 - No valid token: pages redirect to the slave's `/login`, which redirects to `<auth path>/login?next=<slave path>/`; API calls answer 401 and the frontend goes to `/login` the same way.

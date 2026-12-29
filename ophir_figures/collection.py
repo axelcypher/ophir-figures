@@ -10,7 +10,7 @@ from flask import jsonify, request
 
 from .config import now_iso
 from .figures import apply_filters, facets, figure_list_sql, grouped, list_item, normalize_date, sort_items
-from .prices import collection_value_sql, market_value_sql, parse_amount
+from .prices import PRICE_DIGITS, collection_value_sql, market_value_sql, parse_amount
 from .web import app, db, login_required, user_id
 
 CONDITIONS = {"sealed": "Neu, versiegelt", "boxed": "Geöffnet, mit Karton", "loose": "Ohne Karton", "damaged": "Beschädigt"}
@@ -35,7 +35,9 @@ def clean_entry_fields(payload, partial=False):
             return None, "Unbekannter Zustand."
         fields["condition"] = condition
     if "purchase_price" in payload:
-        fields["purchase_price"], error = parse_amount(payload["purchase_price"], "Kaufpreis")
+        # A number is a stored price coming back (backup, undo), text is what somebody typed.
+        price = payload["purchase_price"]
+        fields["purchase_price"], error = parse_amount(price, "Kaufpreis", digits=2 if isinstance(price, str) else PRICE_DIGITS)
         if error:
             return None, error
     if "purchased_at" in payload:
@@ -158,13 +160,16 @@ def add_collection_entry():
 @login_required
 def update_collection_entry(entry_id):
     uid = user_id()
-    if not entry_row(entry_id, uid):
+    entry = entry_row(entry_id, uid)
+    if not entry:
         return jsonify({"error": "Eintrag nicht gefunden."}), 404
     fields, error = clean_entry_fields(request.get_json(force=True) or {}, partial=True)
     if error:
         return jsonify({"error": error}), 400
     if not fields:
         return jsonify({"error": "Keine Änderungen übermittelt."}), 400
+    if entry["purchase_price"] is not None and fields.get("purchase_price") == round(entry["purchase_price"], 2):
+        fields["purchase_price"] = entry["purchase_price"]  # the form shows whole cents and sends them back unchanged
     db().execute(f"UPDATE collection_entries SET {','.join(f'{key}=?' for key in fields)}, updated_at=? WHERE id=? AND user_id=?",
                  (*fields.values(), now_iso(), entry_id, uid))
     db().commit()

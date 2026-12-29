@@ -256,10 +256,10 @@ def test_a_slave_gives_a_new_account_a_username_of_its_own(mode):
     assert client.get("/api/bootstrap", base_url=FIGURES).get_json()["user"]["username"] == "demo-2"
 
 
-def test_a_slave_links_an_account_it_already_has(mode):
+def test_a_slave_links_an_account_it_already_has_to_an_admin(mode):
     mode("slave")
     client = ophir_figures.app.test_client()
-    client.set_cookie(ophir_auth.COOKIE, token(sub="42", username="DEMO", email=""))
+    client.set_cookie(ophir_auth.COOKIE, token(sub="42", username="DEMO", email="", role="admin"))
     assert client.get("/api/bootstrap", base_url=FIGURES).get_json()["user"]["id"] == demo_id()
     assert query("SELECT auth_subject FROM users WHERE username='demo'")[0]["auth_subject"] == "42"
 
@@ -269,6 +269,15 @@ def test_a_slave_links_an_account_it_already_has(mode):
     other.set_cookie(ophir_auth.COOKIE, token(sub="43", username="chief", email="chief@example.org", role="admin"))
     assert other.get("/api/bootstrap", base_url=FIGURES).get_json()["user"]["username"] == "admin"
     assert query("SELECT auth_subject FROM users WHERE username='admin'")[0]["auth_subject"] == "43"
+
+
+def test_a_slave_gives_everybody_else_an_account_of_their_own(mode):
+    mode("slave")
+    query("UPDATE users SET email='demo@example.org' WHERE username='demo'")
+    client = ophir_figures.app.test_client()
+    client.set_cookie(ophir_auth.COOKIE, token(sub="42", username="DEMO", email="demo@example.org"))
+    assert client.get("/api/bootstrap", base_url=FIGURES).get_json()["user"]["id"] != demo_id()
+    assert query("SELECT auth_subject FROM users WHERE username='demo'")[0]["auth_subject"] == ""
 
 
 def test_a_slave_refuses_outdated_and_foreign_sign_ins(mode, monkeypatch):

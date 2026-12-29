@@ -84,6 +84,29 @@ def test_an_address_two_parsers_read_differently_does_not_reach_an_internal_host
         assert answer.status_code == 422
 
 
+def test_the_connection_goes_to_the_address_that_was_checked(shop, monkeypatch):
+    """The name is looked up once for the connection, and only a public answer is connected to."""
+    port = int(shop.base.rsplit(":", 1)[1])
+    lookup, asked, answers = socket.getaddrinfo, [], ["127.0.0.1"]
+
+    def names(host, *args, **kwargs):
+        if host != "shop.example.test":
+            return lookup(host, *args, **kwargs)
+        asked.append(host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port)) for address in answers]
+    monkeypatch.setattr(socket, "getaddrinfo", names)
+    monkeypatch.setattr(ophir_figures.fetch, "public_address", lambda host: host in ("shop.example.test", "127.0.0.1"))
+    monkeypatch.setenv("no_proxy", "*")
+    hosts = []
+    shop.answers["/a"] = lambda handler: hosts.append(handler.headers["Host"]) or (200, HTML, PAGE)
+    assert fetch(f"http://shop.example.test:{port}/a")[2] == PAGE
+    assert (asked, hosts) == (["shop.example.test"], [f"shop.example.test:{port}"])
+    for answers in (["127.0.0.2"], ["127.0.0.1", "127.0.0.2"], []):
+        with pytest.raises(FetchError, match="lokalen Netz"):
+            fetch(f"http://shop.example.test:{port}/a")
+    assert len(hosts) == 1
+
+
 # ---- what a site may answer ----------------------------------------------------------------------
 
 def test_redirects_are_followed_to_the_page(shop):

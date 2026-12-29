@@ -4,3 +4,4 @@ gunicorn==23.0.0
 Authlib==1.7.2
 requests==2.34.2
 Pillow==13.0.0
+google-re2==1.1.20261208

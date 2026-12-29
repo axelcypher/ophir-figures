@@ -226,6 +226,14 @@ describe('dialogs in the browser', { skip }, () => {
     assert.deepEqual(page.problems.splice(0), []);
   });
 
+  test('the currencies to choose from are text', async () => {
+    await page.evaluate(`(openFigureForm({name:'Neu',msrp:5,msrp_currency:'<b>x</b>'}),1)`);
+    await shown('#figure-save');
+    assert.equal(await page.evaluate(`document.querySelector('#figure-form [data-field="msrp_currency"]').value`), '<b>x</b>');
+    await page.evaluate(`(document.querySelector('#figure-form').remove(),1)`);
+    assert.deepEqual(page.problems.splice(0), []);
+  });
+
   test('a price in a currency the form does not know keeps it', async () => {
     await api(`/api/figures/${TWINS}`, 'PATCH', { msrp: 899, msrp_currency: 'SEK' });
     await open(TWINS);

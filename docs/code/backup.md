@@ -17,7 +17,7 @@ Backup format (`format: "ophir-figures-backup"`, `version: 1`): `figures` (catal
 
 Restore:
 
-- Each figure is matched by the rules of `figures.find_duplicate` (`match_figures`): among several candidates the one with the same name, manufacturer, edition and JAN, then the most equal fields; no catalogue figure is used for two figures of the backup. Missing ones are created (credited to the restoring account).
+- Each figure is matched by the rules of `figures.find_duplicate` (`match_figures`): among several candidates the one with the same name, manufacturer, edition and JAN, then the most equal fields; no catalogue figure is used for two figures of the backup, and two different JANs are two products unless the link is the same. Missing ones are created (credited to the restoring account).
 - A source or picture link without a host is left out.
 - Preorders already present (same figure, shop, order date and order number) are skipped, each standing for one of the backup only (`match_preorders`); new ones get their events back. Booked collection rows keep their link through `preorder_index`.
 - `replace` deletes the collection first and remembers the rows; `add` appends.

@@ -185,6 +185,14 @@ def admin_merge_figures():
     connection.execute("""DELETE FROM watchlist_entries WHERE figure_id=?1
                           AND list_id IN (SELECT list_id FROM watchlist_entries WHERE figure_id=?2)""", (source, target))
     connection.execute("UPDATE watchlist_entries SET figure_id=? WHERE figure_id=?", (target, source))
+    # Copies a restore replaced come back to the target when it is undone.
+    for operation in connection.execute("SELECT id,changes FROM import_operations WHERE undone_at IS NULL").fetchall():
+        changes = jload(operation["changes"], {}) or {}
+        moved = [row for row in changes.get("replaced") or [] if row["figure_id"] == source]
+        for row in moved:
+            row["figure_id"] = target
+        if moved:
+            connection.execute("UPDATE import_operations SET changes=? WHERE id=?", (json.dumps(changes), operation["id"]))
     connection.execute("DELETE FROM figures WHERE id=?", (source,))
     connection.commit()
     return jsonify({"merged": True})
